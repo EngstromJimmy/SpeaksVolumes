@@ -1,6 +1,6 @@
 @using Reader.Core
-@* One paragraph. Only the current sentence is split into word spans; re-renders only when its highlight or the
-   Bionic setting changes. With Bionic on, the start of each word is in a <b>. *@
+@* One paragraph. Only the current sentence is split into word spans; re-renders only when its highlight or its
+   word-start markup changes. With MarkWordStarts, the start of each word is in a <b> (Bionic text). *@
 
 <p class="paragraph">
     @foreach (var sentence in Paragraph.Sentences)
@@ -31,7 +31,7 @@
     private ReaderParagraph? _renderedParagraph;
     private int _renderedSentence = int.MinValue;
     private int _renderedWord = int.MinValue;
-    private bool _renderedBionic;
+    private bool _renderedMarked;
 
     [Parameter, EditorRequired] public ReaderParagraph Paragraph { get; set; } = default!;
 
@@ -39,7 +39,8 @@
 
     [Parameter] public int CurrentWordIndex { get; set; } = -1;
 
-    [Parameter] public bool Bionic { get; set; }
+    /// <summary>Wraps the start of each word in a <c>b</c> element, for Bionic text. The page style decides how it looks.</summary>
+    [Parameter] public bool MarkWordStarts { get; set; }
 
     [Parameter] public EventCallback<int> OnSentenceClick { get; set; }
 
@@ -47,20 +48,20 @@
         => !ReferenceEquals(_renderedParagraph, Paragraph)
            || _renderedSentence != CurrentSentenceIndex
            || _renderedWord != CurrentWordIndex
-           || _renderedBionic != Bionic;
+           || _renderedMarked != MarkWordStarts;
 
     protected override void OnAfterRender(bool firstRender)
     {
         _renderedParagraph = Paragraph;
         _renderedSentence = CurrentSentenceIndex;
         _renderedWord = CurrentWordIndex;
-        _renderedBionic = Bionic;
+        _renderedMarked = MarkWordStarts;
     }
 
     // Built in code, not markup, so no whitespace can end up between the bold and the plain part of a word.
     private RenderFragment Word(string text) => builder =>
     {
-        var bold = Bionic ? BionicText.BoldLength(text) : 0;
+        var bold = MarkWordStarts ? BionicText.BoldLength(text) : 0;
         if (bold > 0)
         {
             builder.OpenElement(0, "b");
@@ -73,7 +74,7 @@
 
     private RenderFragment Sentence(ReaderSentence sentence) => builder =>
     {
-        if (!Bionic)
+        if (!MarkWordStarts)
         {
             builder.AddContent(0, sentence.Text);
             return;

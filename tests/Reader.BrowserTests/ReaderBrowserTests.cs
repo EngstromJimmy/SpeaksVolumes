@@ -195,7 +195,9 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
             await Expect(Id(page, "bionic")).Not.ToBeCheckedAsync();
             await Expect(view.Locator("b")).ToHaveCountAsync(0);
             await Id(page, "bionic").CheckAsync();
+            await Expect(view).ToHaveClassAsync(new Regex(@"\bbionic\b"));
             await Expect(view.Locator("b")).ToHaveCountAsync(10);
+            await Expect(view.Locator("b").First).ToHaveCSSAsync("font-weight", "700");
             Assert.Equal(new[] { "Read", "not", "So", "bo", "wor", "a", "a", "li", "Fir", "it" }, await view.Locator("b").AllTextContentsAsync());
             Assert.Equal(expected, (await view.Locator("p").AllTextContentsAsync()).Select(Normalize).ToArray());
             Assert.Equal("on", await page.EvaluateAsync<string>("localStorage.getItem('reader-bionic')"));

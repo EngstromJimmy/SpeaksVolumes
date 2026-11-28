@@ -18,6 +18,7 @@
     --sentence-highlight: light-dark(#fff1b8, #3d3521);
     --word-highlight: light-dark(#ffcc3d, #f2c14e);
     --word-text: light-dark(#1d1d1f, #161617);
+    --bionic-rest: light-dark(#63676d, #a5a39f);
     --error: light-dark(#a3201b, #ff8a80);
     --error-soft: light-dark(#fbeceb, #3a1f1d);
     --playing: light-dark(#1f7a3d, #7bd88f);
@@ -751,9 +752,24 @@ summary:focus-visible,
     box-shadow: 0 0 0 0.12em var(--sentence-highlight);
 }
 
-/* Bionic text: the bold start of a word. */
+/* Bionic text: the start of each word is bold and the rest of the text is grey, so the bold parts
+   stand out. The <b> elements stay in the page when Bionic is off and then look like normal text. */
 .sentence b {
+    font-weight: inherit;
+}
+
+.bionic .sentence {
+    color: var(--bionic-rest);
+}
+
+.bionic .sentence b {
     font-weight: 700;
+    color: var(--text);
+}
+
+/* The word being read keeps one colour on its highlight. */
+.bionic .current-word b {
+    color: inherit;
 }
 
 .current-word {

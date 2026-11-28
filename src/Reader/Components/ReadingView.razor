@@ -1,24 +1,42 @@
 @using Reader.Core
-@* The document as paragraphs. Re-renders only when the document, the highlighted sentence/word or the Bionic setting changes. *@
+@implements IDisposable
+@* The document as paragraphs. Re-renders only when the document, the highlighted sentence/word or the Bionic setting changes.
+   Bionic needs an element around the start of every word. Adding those to a whole document at once freezes the page,
+   so they are added a few paragraphs at a time, starting around the sentence being read. They stay once added: the
+   "bionic" class alone decides how they look, so switching Bionic off and on again is instant. *@
 
-<article class="reading-view" data-testid="reading-view" lang="@Language.Code" dir="auto">
+<article class="reading-view@(Bionic ? " bionic" : null)" data-testid="reading-view" lang="@Language.Code" dir="auto">
     @foreach (var paragraph in Document.Paragraphs)
     {
         <ParagraphView @key="paragraph.Index"
                        Paragraph="paragraph"
                        CurrentSentenceIndex="@(Contains(paragraph, CurrentSentenceIndex) ? CurrentSentenceIndex : -1)"
                        CurrentWordIndex="@(Contains(paragraph, CurrentSentenceIndex) ? CurrentWordIndex : -1)"
-                       Bionic="Bionic"
+                       MarkWordStarts="@(paragraph.Index < _marked.Length && _marked[paragraph.Index])"
                        OnSentenceClick="OnSentenceClick" />
     }
 </article>
 
 @code {
+    // About this many words get their markup in one step; the page redraws between steps.
+    private const int WordsPerStep = 1500;
+
     private ReaderDocument? _renderedDocument;
     private ReaderLanguage? _renderedLanguage;
     private int _renderedSentence = int.MinValue;
     private int _renderedWord = int.MinValue;
     private bool _renderedBionic;
+    private int _renderedMarkStep;
+
+    // Which paragraphs have word-start markup. It grows outwards from the first marked paragraph:
+    // _nextBelow is the next paragraph after the marked run, _nextAbove the next one before it.
+    private ReaderDocument? _markedDocument;
+    private bool[] _marked = [];
+    private int _nextBelow = -1;
+    private int _nextAbove = -1;
+    private int _markStep;
+    private bool _marking;
+    private bool _disposed;
 
     [Parameter, EditorRequired] public ReaderDocument Document { get; set; } = ReaderDocument.Empty;
 
@@ -28,17 +46,50 @@
 
     [Parameter] public int CurrentWordIndex { get; set; } = -1;
 
-    /// <summary>Sets the start of each word in bold.</summary>
+    /// <summary>Sets the start of each word in bold and the rest of the text in grey.</summary>
     [Parameter] public bool Bionic { get; set; }
 
     [Parameter] public EventCallback<int> OnSentenceClick { get; set; }
+
+    private bool MarkingPending => _nextBelow >= 0 && (_nextBelow < _marked.Length || _nextAbove >= 0);
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_markedDocument, Document))
+        {
+            _markedDocument = Document;
+            _marked = new bool[Document.Paragraphs.Count];
+            _nextBelow = -1;
+            _nextAbove = -1;
+        }
+
+        if (!Bionic || _marked.Length == 0)
+        {
+            return;
+        }
+
+        if (_nextBelow < 0)
+        {
+            // Start where the reader most likely is, and mark that part before this render.
+            var sentence = CurrentSentenceIndex >= 0 && CurrentSentenceIndex < Document.Sentences.Count ? Document.Sentences[CurrentSentenceIndex] : null;
+            _nextBelow = sentence?.ParagraphIndex ?? 0;
+            _nextAbove = _nextBelow - 1;
+            MarkStep();
+        }
+
+        if (MarkingPending && !_marking)
+        {
+            _ = MarkRestAsync();
+        }
+    }
 
     protected override bool ShouldRender()
         => !ReferenceEquals(_renderedDocument, Document)
            || _renderedLanguage != Language
            || _renderedSentence != CurrentSentenceIndex
            || _renderedWord != CurrentWordIndex
-           || _renderedBionic != Bionic;
+           || _renderedBionic != Bionic
+           || _renderedMarkStep != _markStep;
 
     protected override void OnAfterRender(bool firstRender)
     {
@@ -47,6 +98,59 @@
         _renderedSentence = CurrentSentenceIndex;
         _renderedWord = CurrentWordIndex;
         _renderedBionic = Bionic;
+        _renderedMarkStep = _markStep;
+    }
+
+    public void Dispose() => _disposed = true;
+
+    /// <summary>Marks the next paragraphs, alternating below and above the marked run.</summary>
+    private void MarkStep()
+    {
+        var words = 0;
+        while (words < WordsPerStep && MarkingPending)
+        {
+            if (_nextBelow < _marked.Length)
+            {
+                words += Mark(_nextBelow++);
+            }
+
+            if (_nextAbove >= 0)
+            {
+                words += Mark(_nextAbove--);
+            }
+        }
+
+        _markStep++;
+    }
+
+    private int Mark(int paragraph)
+    {
+        _marked[paragraph] = true;
+        return Document.Paragraphs[paragraph].Sentences.Sum(sentence => sentence.Words.Count);
+    }
+
+    /// <summary>Marks the rest of the document step by step, letting the page redraw in between.</summary>
+    private async Task MarkRestAsync()
+    {
+        _marking = true;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(1);
+                if (_disposed || !Bionic || !MarkingPending)
+                {
+                    return;
+                }
+
+                MarkStep();
+                StateHasChanged();
+            }
+        }
+        finally
+        {
+            _marking = false;
+        }
     }
 
     private static bool Contains(ReaderParagraph paragraph, int sentenceIndex)

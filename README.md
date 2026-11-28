@@ -42,8 +42,8 @@ or pasted text never leaves the browser, and the app can be hosted as static fil
   - The choice is kept per language while the page is open, not between visits.
 - **Theme:** follows the system's light or dark setting. A Theme list (System, Light, Dark)
   overrides it, and the browser remembers the choice.
-- **Bionic text:** a Bionic checkbox next to the theme sets the start of each word in bold, which
-  some readers find easier to follow. The browser remembers the choice. Numbers and words in
+- **Bionic text:** a Bionic checkbox next to the theme sets the start of each word in bold and the
+  rest of the text in grey, which some readers find easier to follow. The browser remembers the choice. Numbers and words in
   scripts without separate letters (Arabic, Chinese and others) stay plain.
 - **Controls:**
   - Play, Pause/Resume and Stop.
