@@ -1,12 +1,12 @@
-# Reader
+# SpeaksVolumes
 
-Reader opens a document (PDF, Word or plain text) or pasted text, shows the text as a clean
+SpeaksVolumes opens a document (PDF, Word or plain text) or pasted text, shows the text as a clean
 reading view and reads it aloud with a Piper voice. It is built for English and Swedish, and any
 other language Piper has a voice for can be chosen by hand. It highlights the current sentence
 exactly and the current word by estimate.
 
 It is a standalone Blazor WebAssembly app on .NET 11. Files are read in the browser: PDFs by
-[PdfPig](https://github.com/UglyToad/PdfPig), Word, text and Markdown files by Reader's own code,
+[PdfPig](https://github.com/UglyToad/PdfPig), Word, text and Markdown files by its own code,
 all in .NET. Speech comes from Piper TTS
 through [Blazm.Piper](https://github.com/EngstromJimmy/Blazm.Piper). Nothing is uploaded: the file
 or pasted text never leaves the browser, and the app can be hosted as static files.
@@ -23,7 +23,7 @@ or pasted text never leaves the browser, and the app can be hosted as static fil
   - Markdown (`.md`, `.markdown`): decoded like plain text, then read without the markup.
     Headings, list items and table rows become paragraphs, and links and images keep their text.
     Code blocks, front matter and HTML comments are skipped.
-  - Other file types show "Reader opens PDF, Word (.docx), text and Markdown (.md) files."
+  - Other file types show "SpeaksVolumes opens PDF, Word (.docx), text and Markdown (.md) files."
 - **Paste text:** paste into the text box and press **Read text**. The text opens in the reading
   view; it does not start playing until Play is pressed. Once a document is open, the box is behind
   a **Paste text** button.
@@ -145,14 +145,14 @@ One-time setup: in the repository on GitHub, **Settings > Pages > Source** must 
 
 - [PDF extraction spike](docs/pdf-extraction-spike.md): PDF.js against PdfPig, and why the app moved to PdfPig.
 - [Blazm.Piper: verified API and proposed upstream changes](docs/blazm-piper-proposals.md): what
-  the library does, the piper-tts-web problems Reader works around, and changes proposed upstream.
+  the library does, the piper-tts-web problems SpeaksVolumes works around, and changes proposed upstream.
 
 ## Known limits
 
 - No OCR. A scanned PDF with no text layer shows "No readable text in this PDF". A Word or text
   file with no text shows "No readable text in this file".
 - Only `.pdf`, `.docx`, `.txt` and `.md` files open. Old `.doc` files, RTF, ODT and others do not.
-- Markdown is read by a small reader of Reader's own, not a full parser. It covers the common
+- Markdown is read by a small reader of its own, not a full parser. It covers the common
   syntax; unusual markup can be left in the text, and code blocks are never read.
 - Word: only the main body and tables are read. Text in headers, footers, footnotes and comments
   is skipped, and images are ignored.

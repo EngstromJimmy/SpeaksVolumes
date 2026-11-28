@@ -167,7 +167,7 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
             {
                 Name = "notes.doc", MimeType = "application/msword", Buffer = System.Text.Encoding.UTF8.GetBytes("Notes to read.")
             });
-            await Expect(Id(page, "error-message")).ToContainTextAsync("Reader opens PDF, Word (.docx), text and Markdown (.md) files.");
+            await Expect(Id(page, "error-message")).ToContainTextAsync("SpeaksVolumes opens PDF, Word (.docx), text and Markdown (.md) files.");
             await Expect(Id(page, "reading-view")).ToHaveCountAsync(0);
             await Expect(Id(page, "play")).ToBeDisabledAsync();
             Assert.Empty(errors);

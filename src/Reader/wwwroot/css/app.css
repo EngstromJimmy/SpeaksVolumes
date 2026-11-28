@@ -856,6 +856,31 @@ summary:focus-visible,
     }
 }
 
+/* Phones: the name and the Bionic and theme controls do not fit on one row, so the controls get
+   a row of their own under the name. */
+@media (max-width: 30rem) {
+    .app-header {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            'brand brand'
+            'theme theme'
+            'drop paste';
+    }
+
+    .app-header.is-empty {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            'brand'
+            'theme'
+            'drop'
+            'paste';
+    }
+
+    .theme {
+        justify-self: start;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

@@ -8,7 +8,7 @@
 @inject ReadingSession Session
 @inject IJSRuntime JS
 
-<PageTitle>@(_fileName is not null && HasText ? $"{_fileName} – Reader" : "Reader")</PageTitle>
+<PageTitle>@(_fileName is not null && HasText ? $"{_fileName} – SpeaksVolumes" : "SpeaksVolumes")</PageTitle>
 
 @{
     RenderFragment<string> PasteFields = label => @<text>
@@ -21,7 +21,7 @@
 <header class="app-header @(Compact ? "is-compact" : "is-empty")">
     <div class="brand">
         <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H10a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H14a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z" /></svg>
-        <h1>Reader</h1>
+        <h1>SpeaksVolumes</h1>
     </div>
     <div class="drop-zone" data-testid="drop-zone" @ref="_dropZone" aria-busy="@(_extracting ? "true" : "false")">
         @if (!Compact)
@@ -200,7 +200,7 @@
                 @if (_sourceIsPdf)
                 {
                     <p class="state-title" data-testid="no-text-message">No readable text in this PDF</p>
-                    <p class="state-text">It may be a scanned document. Reader can read the text in a PDF, but not pictures of text.</p>
+                    <p class="state-text">It may be a scanned document. SpeaksVolumes can read the text in a PDF, but not pictures of text.</p>
                 }
                 else
                 {
@@ -220,7 +220,7 @@
 @code {
     private const long MaxFileSize = 200 * 1024 * 1024;
     private const string AcceptedFiles = ".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.txt,text/plain,.md,.markdown,text/markdown";
-    private const string UnsupportedFileMessage = "Reader opens PDF, Word (.docx), text and Markdown (.md) files.";
+    private const string UnsupportedFileMessage = "SpeaksVolumes opens PDF, Word (.docx), text and Markdown (.md) files.";
     private const string PastedTextName = "Pasted text";
 
     private ElementReference _dropZone;
