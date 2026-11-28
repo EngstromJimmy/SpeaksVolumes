@@ -1,0 +1,3 @@
+[submodule "external/Blazm.Piper"]
+	path = external/Blazm.Piper
+	url = https://github.com/EngstromJimmy/Blazm.Piper

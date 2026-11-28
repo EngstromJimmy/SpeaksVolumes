@@ -1,0 +1,710 @@
+/* Reader: one stylesheet for the whole app. Light and dark follow the system setting. */
+
+:root {
+    color-scheme: light dark;
+    --text: #1d1d1f;
+    --muted: #595e63;
+    --surface: #ffffff;
+    --background: #f6f5f2;
+    --border: #d6d3cc;
+    --border-strong: #8d8a83;
+    --accent: #1b5fa8;
+    --on-accent: #ffffff;
+    --accent-soft: #e6eef8;
+    --focus: #1b5fa8;
+    --hover: #eeebe3;
+    --sentence-highlight: #fff1b8;
+    --word-highlight: #ffcc3d;
+    --word-text: #1d1d1f;
+    --error: #a3201b;
+    --error-soft: #fbeceb;
+    --playing: #1f7a3d;
+    --bar-shadow: 0 1px 0 var(--border), 0 4px 12px rgb(0 0 0 / 0.04);
+    --ui-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+    --reading-font: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, 'Times New Roman', serif;
+    font-family: var(--ui-font);
+    color: var(--text);
+    background: var(--background);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #ecebe8;
+        --muted: #b0aea9;
+        --surface: #1f1f21;
+        --background: #161617;
+        --border: #3a3a3d;
+        --border-strong: #77767a;
+        --accent: #8ab4f8;
+        --on-accent: #0b1b33;
+        --accent-soft: #1d2a3d;
+        --focus: #8ab4f8;
+        --hover: #2b2b2e;
+        --sentence-highlight: #3d3521;
+        --word-highlight: #f2c14e;
+        --word-text: #161617;
+        --error: #ff8a80;
+        --error-soft: #3a1f1d;
+        --playing: #7bd88f;
+        --bar-shadow: 0 1px 0 var(--border), 0 4px 12px rgb(0 0 0 / 0.3);
+    }
+}
+
+body {
+    margin: 0;
+    min-width: 320px;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+svg {
+    width: 1.25em;
+    height: 1.25em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+svg .fill {
+    fill: currentColor;
+    stroke: none;
+}
+
+/* Page frame: content is centred; the control bar is full width with centred contents. */
+
+.app-header,
+.alerts,
+.content {
+    box-sizing: border-box;
+    max-width: 68rem;
+    margin-inline: auto;
+    padding-inline: 1rem;
+}
+
+.controls {
+    --inline: max(1rem, (100% - 66rem) / 2);
+    box-sizing: border-box;
+    padding-inline: var(--inline);
+}
+
+/* Header and drop zone */
+
+.app-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    padding-block: 0.9rem;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--accent);
+}
+
+.brand-mark {
+    width: 1.75rem;
+    height: 1.75rem;
+}
+
+/* Blazor focuses the heading after navigation; that focus is for screen readers, not a ring. */
+h1:focus {
+    outline: none;
+}
+
+.brand h1 {
+    margin: 0;
+    font-size: 1.4rem;
+    letter-spacing: -0.01em;
+    color: var(--text);
+}
+
+.drop-zone {
+    flex: 1 1 16rem;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 2px dashed var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.drop-zone p {
+    margin: 0;
+}
+
+/* Empty state: the drop zone is the page. */
+.app-header.is-empty {
+    flex-direction: column;
+    align-items: stretch;
+    padding-block: 1.5rem 0.5rem;
+}
+
+.is-empty .drop-zone {
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 16rem;
+    padding: 2.5rem 1.25rem;
+    text-align: center;
+}
+
+.drop-icon {
+    width: 3rem;
+    height: 3rem;
+    color: var(--accent);
+    stroke-width: 1.5;
+}
+
+.drop-title {
+    font-size: 1.35rem;
+    font-weight: 600;
+}
+
+.drop-or,
+.drop-note {
+    color: var(--muted);
+}
+
+.drop-note {
+    font-size: 0.9rem;
+}
+
+.file-name {
+    flex: 1 1 8rem;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+}
+
+.file-name svg {
+    color: var(--muted);
+}
+
+.file-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.drop-zone.dragging {
+    border-color: var(--accent);
+    border-style: solid;
+    background: var(--accent-soft);
+}
+
+/* Dropping works anywhere on the page, so say so over the whole page while a file is dragged. */
+.drop-zone.dragging::after {
+    content: 'Drop the PDF to open it';
+    position: fixed;
+    inset: 0.75rem;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    border: 3px dashed var(--accent);
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--background) 88%, transparent);
+    color: var(--text);
+    font-size: 1.5rem;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+.drop-zone[aria-busy='true'] {
+    cursor: progress;
+}
+
+/* Buttons */
+
+.file-button,
+button {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+button:hover:not(:disabled),
+.file-button:hover {
+    background: var(--hover);
+}
+
+.file-button,
+button.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.file-button:hover,
+button.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+
+.is-compact .file-button {
+    background: var(--surface);
+    color: var(--accent);
+}
+
+.is-compact .file-button:hover {
+    background: var(--accent-soft);
+}
+
+.icon-button {
+    padding-inline: 0.55rem;
+    min-width: 2.5rem;
+}
+
+button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    filter: grayscale(1);
+}
+
+/* One visible focus ring for every control. The file input is hidden, so its label shows the ring. */
+.file-button:focus-within,
+button:focus-visible,
+input[type='range']:focus-visible,
+.sentence:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+/* Control bar */
+
+.controls {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1.5rem;
+    padding-block: 0.6rem;
+    background: var(--background);
+    box-shadow: var(--bar-shadow);
+}
+
+.control-buttons,
+.language,
+.speed,
+.segmented {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.speed label,
+.detected {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.speed input {
+    width: 7.5rem;
+    accent-color: var(--accent);
+}
+
+.speed output {
+    min-width: 3.2em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.language {
+    flex-wrap: wrap;
+}
+
+.segmented {
+    gap: 0;
+}
+
+.segmented button {
+    border-radius: 0;
+    padding-inline: 0.75rem;
+}
+
+.segmented button:first-child {
+    border-radius: 0.5rem 0 0 0.5rem;
+}
+
+.segmented button:last-child {
+    border-radius: 0 0.5rem 0.5rem 0;
+    margin-inline-start: -1px;
+}
+
+.segmented button:focus-visible {
+    position: relative;
+    z-index: 1;
+}
+
+button[aria-pressed='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--text);
+    box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+button[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--accent-soft);
+}
+
+.detected span {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0 0 0 auto;
+    padding: 0.25rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.status::before {
+    content: '';
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--border-strong);
+}
+
+.status[data-state='playing'] {
+    color: var(--text);
+}
+
+.status[data-state='playing']::before {
+    background: var(--playing);
+}
+
+.status[data-state='paused']::before {
+    background: var(--accent);
+}
+
+.status:is([data-state='extracting'], [data-state='loading-voice'], [data-state='preparing'])::before {
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    background: none;
+    animation: spin 0.8s linear infinite;
+    box-sizing: border-box;
+}
+
+/* Voice download, shown inside the sticky bar. */
+
+.download {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.9rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--surface);
+}
+
+.download label {
+    font-weight: 600;
+}
+
+.download progress {
+    flex: 1 1 10rem;
+    height: 0.75rem;
+    accent-color: var(--accent);
+}
+
+.download-text {
+    font-variant-numeric: tabular-nums;
+}
+
+.download-note {
+    flex: 1 0 100%;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+/* Messages */
+
+.alerts:empty {
+    display: none;
+}
+
+.message {
+    margin-block: 1rem 0;
+    padding: 0.75rem 1rem;
+    border-radius: 0.6rem;
+}
+
+.message p {
+    margin: 0;
+}
+
+.message.error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border: 1px solid var(--error);
+    border-inline-start-width: 4px;
+    background: var(--error-soft);
+    color: var(--text);
+}
+
+.message.error strong {
+    color: var(--error);
+}
+
+.state-card {
+    margin-block: 2rem;
+    padding: 2rem 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    text-align: center;
+}
+
+.state-card p {
+    margin: 0;
+}
+
+.state-title {
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+
+.state-text {
+    margin-top: 0.5rem !important;
+    color: var(--muted);
+}
+
+.spinner {
+    display: inline-block;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-bottom: 0.75rem;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* Reading view: one comfortable column of serif text. */
+
+.reading-view {
+    box-sizing: border-box;
+    max-width: calc(54ch + 4.5rem);
+    margin: 1.5rem auto 5rem;
+    padding: 2rem 2.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    font-family: var(--reading-font);
+    font-size: 1.2rem;
+    line-height: 1.75;
+    overflow-wrap: break-word;
+    hyphens: manual;
+}
+
+.paragraph {
+    margin: 0 0 1.1em;
+}
+
+.paragraph:last-child {
+    margin-bottom: 0;
+}
+
+/* Highlights use only background and shadow, so the text never moves. */
+.sentence {
+    cursor: pointer;
+    border-radius: 0.2em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    transition: background-color 0.15s;
+}
+
+.sentence:hover {
+    background: var(--hover);
+}
+
+.current-sentence,
+.current-sentence:hover {
+    background: var(--sentence-highlight);
+    box-shadow: 0 0 0 0.12em var(--sentence-highlight);
+}
+
+.current-word {
+    background: var(--word-highlight);
+    color: var(--word-text);
+    border-radius: 0.2em;
+    box-shadow: 0 0 0 0.1em var(--word-highlight);
+}
+
+/* Narrow screens: icon-only transport buttons (their text stays as the accessible name). */
+@media (max-width: 40rem) {
+    .controls {
+        gap: 0.5rem 0.75rem;
+    }
+
+    .control-buttons {
+        flex: 1 0 100%;
+        justify-content: space-between;
+    }
+
+    .control-buttons button {
+        flex: 1 1 0;
+        padding-inline: 0.4rem;
+    }
+
+    .button-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .speed input {
+        width: 6rem;
+    }
+
+    .status {
+        margin-left: 0;
+    }
+
+    .app-header.is-empty {
+        padding-block: 1rem 0.5rem;
+    }
+
+    .is-empty .drop-zone {
+        min-height: 12rem;
+        padding: 1.75rem 1rem;
+    }
+
+    .reading-view {
+        margin-block: 1rem 4rem;
+        padding: 1.1rem 1rem;
+        font-size: 1.1rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition: none !important;
+        animation: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 0.75rem;
+        top: 0.5rem;
+    }
+
+.blazor-error-boundary {
+    background: url(data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNTYiIGhlaWdodD0iNDkiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG92ZXJmbG93PSJoaWRkZW4iPjxkZWZzPjxjbGlwUGF0aCBpZD0iY2xpcDAiPjxyZWN0IHg9IjIzNSIgeT0iNTEiIHdpZHRoPSI1NiIgaGVpZ2h0PSI0OSIvPjwvY2xpcFBhdGg+PC9kZWZzPjxnIGNsaXAtcGF0aD0idXJsKCNjbGlwMCkiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0yMzUgLTUxKSI+PHBhdGggZD0iTTI2My41MDYgNTFDMjY0LjcxNyA1MSAyNjUuODEzIDUxLjQ4MzcgMjY2LjYwNiA1Mi4yNjU4TDI2Ny4wNTIgNTIuNzk4NyAyNjcuNTM5IDUzLjYyODMgMjkwLjE4NSA5Mi4xODMxIDI5MC41NDUgOTIuNzk1IDI5MC42NTYgOTIuOTk2QzI5MC44NzcgOTMuNTEzIDI5MSA5NC4wODE1IDI5MSA5NC42NzgyIDI5MSA5Ny4wNjUxIDI4OS4wMzggOTkgMjg2LjYxNyA5OUwyNDAuMzgzIDk5QzIzNy45NjMgOTkgMjM2IDk3LjA2NTEgMjM2IDk0LjY3ODIgMjM2IDk0LjM3OTkgMjM2LjAzMSA5NC4wODg2IDIzNi4wODkgOTMuODA3MkwyMzYuMzM4IDkzLjAxNjIgMjM2Ljg1OCA5Mi4xMzE0IDI1OS40NzMgNTMuNjI5NCAyNTkuOTYxIDUyLjc5ODUgMjYwLjQwNyA1Mi4yNjU4QzI2MS4yIDUxLjQ4MzcgMjYyLjI5NiA1MSAyNjMuNTA2IDUxWk0yNjMuNTg2IDY2LjAxODNDMjYwLjczNyA2Ni4wMTgzIDI1OS4zMTMgNjcuMTI0NSAyNTkuMzEzIDY5LjMzNyAyNTkuMzEzIDY5LjYxMDIgMjU5LjMzMiA2OS44NjA4IDI1OS4zNzEgNzAuMDg4N0wyNjEuNzk1IDg0LjAxNjEgMjY1LjM4IDg0LjAxNjEgMjY3LjgyMSA2OS43NDc1QzI2Ny44NiA2OS43MzA5IDI2Ny44NzkgNjkuNTg3NyAyNjcuODc5IDY5LjMxNzkgMjY3Ljg3OSA2Ny4xMTgyIDI2Ni40NDggNjYuMDE4MyAyNjMuNTg2IDY2LjAxODNaTTI2My41NzYgODYuMDU0N0MyNjEuMDQ5IDg2LjA1NDcgMjU5Ljc4NiA4Ny4zMDA1IDI1OS43ODYgODkuNzkyMSAyNTkuNzg2IDkyLjI4MzcgMjYxLjA0OSA5My41Mjk1IDI2My41NzYgOTMuNTI5NSAyNjYuMTE2IDkzLjUyOTUgMjY3LjM4NyA5Mi4yODM3IDI2Ny4zODcgODkuNzkyMSAyNjcuMzg3IDg3LjMwMDUgMjY2LjExNiA4Ni4wNTQ3IDI2My41NzYgODYuMDU0N1oiIGZpbGw9IiNGRkU1MDAiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjwvZz48L3N2Zz4=) no-repeat 1rem/1.8rem, #b32121;
+    padding: 1rem 1rem 1rem 3.7rem;
+    color: white;
+}
+
+    .blazor-error-boundary::after {
+        content: "An error has occurred."
+    }
+
+.loading-progress {
+    position: absolute;
+    display: block;
+    width: 8rem;
+    height: 8rem;
+    inset: 20vh 0 auto 0;
+    margin: 0 auto 0 auto;
+}
+
+    .loading-progress circle {
+        fill: none;
+        stroke: var(--border);
+        stroke-width: 0.6rem;
+        transform-origin: 50% 50%;
+        transform: rotate(-90deg);
+    }
+
+        .loading-progress circle:last-child {
+            stroke: var(--accent);
+            stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
+            transition: stroke-dasharray 0.05s ease-in-out;
+        }
+
+.loading-progress-text {
+    position: absolute;
+    text-align: center;
+    font-weight: bold;
+    inset: calc(20vh + 3.25rem) 0 auto 0.2rem;
+}
+
+    .loading-progress-text:after {
+        content: var(--blazor-load-percentage-text, "Loading");
+    }

@@ -1,0 +1,9 @@
+Reading aloud is one of the oldest ways of sharing a text. Long before printed books were common, a single reader would stand before a group and read a letter, a law or a story to everyone who could not read it for themselves.
+Mr. Smith, a teacher in a small town, once said that a good reader makes the words feel like a conversation rather than a lecture. Dr. Jones agreed, and added that the pace matters as much as the voice.
+In 1450 the printing press changed everything. By 1500 there were roughly 20,000,000 printed volumes in Europe, e.g. bibles, grammars and almanacs, and the habit of silent reading spread quickly.
+Silent reading did not replace reading aloud, however. Families still gathered in the evening to hear a novel read chapter by chapter, and many authors wrote with that audience in mind.
+J. K. Rowling has said that she reads her drafts out loud to hear the rhythm of the sentences. The same advice appears in many writing guides, i.e. it is not new, and it works for letters, reports and speeches alike.
+Is it still useful today? Absolutely! Listening to a text helps people with dyslexia, people with poor eyesight and anyone who wants to rest their eyes after a long day at the screen.
+Modern speech synthesis can read almost any document. The voice used here runs entirely in the browser, so the text never leaves the computer, which is an important property for private papers.
+The price of a good audiobook in the U.S. is about 14.99 dollars, while a synthetic voice costs nothing once it has been downloaded. The quality is not yet equal to a human narrator, but it improves every year.
+This is the last paragraph of the English test document. It ends here.

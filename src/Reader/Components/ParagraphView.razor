@@ -1,0 +1,53 @@
+@using Reader.Core
+@* One paragraph. Only the current sentence is split into word spans; re-renders only when its highlight changes. *@
+
+<p class="paragraph">
+    @foreach (var sentence in Paragraph.Sentences)
+    {
+        var index = sentence.Index;
+        if (index == CurrentSentenceIndex)
+        {
+            <span class="sentence current-sentence" data-testid="sentence" data-sentence-index="@index" aria-current="true"
+                  @onclick="() => OnSentenceClick.InvokeAsync(index)">
+                @{ var position = 0; }
+                @foreach (var word in sentence.Words)
+                {
+                    @(sentence.Text[position..word.Start])<span class="@(word.Index == CurrentWordIndex ? "word current-word" : "word")" data-testid="word" data-word-index="@word.Index">@word.Text</span>
+                    position = word.End;
+                }
+            </span>
+        }
+        else
+        {
+            <span class="sentence" data-testid="sentence" data-sentence-index="@index"
+                  @onclick="() => OnSentenceClick.InvokeAsync(index)">@sentence.Text</span>
+        }
+        @(" ")
+    }
+</p>
+
+@code {
+    private ReaderParagraph? _renderedParagraph;
+    private int _renderedSentence = int.MinValue;
+    private int _renderedWord = int.MinValue;
+
+    [Parameter, EditorRequired] public ReaderParagraph Paragraph { get; set; } = default!;
+
+    [Parameter] public int CurrentSentenceIndex { get; set; } = -1;
+
+    [Parameter] public int CurrentWordIndex { get; set; } = -1;
+
+    [Parameter] public EventCallback<int> OnSentenceClick { get; set; }
+
+    protected override bool ShouldRender()
+        => !ReferenceEquals(_renderedParagraph, Paragraph)
+           || _renderedSentence != CurrentSentenceIndex
+           || _renderedWord != CurrentWordIndex;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _renderedParagraph = Paragraph;
+        _renderedSentence = CurrentSentenceIndex;
+        _renderedWord = CurrentWordIndex;
+    }
+}

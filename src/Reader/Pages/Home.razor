@@ -1,0 +1,326 @@
+﻿@page "/"
+@using System.Globalization
+@using Reader.Components
+@using Reader.Core
+@using Reader.Core.Playback
+@using Reader.Services
+@implements IAsyncDisposable
+@inject IPdfTextExtractor PdfTextExtractor
+@inject ReadingSession Session
+@inject IJSRuntime JS
+
+<PageTitle>@(_fileName is not null && HasText ? $"{_fileName} – Reader" : "Reader")</PageTitle>
+
+<header class="app-header @(Compact ? "is-compact" : "is-empty")">
+    <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H10a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H14a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z" /></svg>
+        <h1>Reader</h1>
+    </div>
+    <div class="drop-zone" data-testid="drop-zone" @ref="_dropZone" aria-busy="@(_extracting ? "true" : "false")">
+        @if (!Compact)
+        {
+            <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M12 17v-6" /><path d="m9.5 13.5 2.5-2.5 2.5 2.5" /></svg>
+            <p class="drop-title">Drop a PDF here</p>
+            <p class="drop-or">or</p>
+        }
+        else if (_fileName is not null)
+        {
+            <p class="file-name" title="@_fileName">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
+                <span>@_fileName</span>
+            </p>
+        }
+        <label class="file-button">
+            @(Compact ? "Open another PDF" : "Choose a PDF")
+            <InputFile @ref="_fileInput" OnChange="OpenAsync" accept=".pdf,application/pdf" class="visually-hidden" data-testid="file-input" />
+        </label>
+        @if (!Compact)
+        {
+            <p class="drop-note">English or Swedish text. The file stays on your computer.</p>
+        }
+    </div>
+</header>
+
+<section class="controls" aria-label="Playback">
+    <div class="control-buttons">
+        <button type="button" class="icon-button" data-testid="prev" disabled="@(!HasText)" @onclick="Session.PreviousAsync"
+                aria-label="Previous sentence" title="Previous sentence">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5v14" /><path class="fill" d="M18 5.5v13L9 12z" /></svg>
+        </button>
+        <button type="button" class="primary" data-testid="play" disabled="@(!HasText || Session.State is not (PlaybackState.Idle or PlaybackState.Paused))" @onclick="Session.PlayAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M8 5v14l11-7z" /></svg>
+            <span class="button-label">Play</span>
+        </button>
+        <button type="button" data-testid="pause" disabled="@(Session.State is not (PlaybackState.Playing or PlaybackState.Paused or PlaybackState.Preparing))" @onclick="Session.TogglePauseAsync">
+            @if (Session.State == PlaybackState.Paused)
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M8 5v14l11-7z" /></svg>
+            }
+            else
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+            }
+            <span class="button-label">@(Session.State == PlaybackState.Paused ? "Resume" : "Pause")</span>
+        </button>
+        <button type="button" data-testid="stop" disabled="@(!HasText)" @onclick="Session.StopAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M6.5 6.5h11v11h-11z" /></svg>
+            <span class="button-label">Stop</span>
+        </button>
+        <button type="button" class="icon-button" data-testid="next" disabled="@(!HasText)" @onclick="Session.NextAsync"
+                aria-label="Next sentence" title="Next sentence">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M6 5.5v13l9-6.5z" /><path d="M17 5v14" /></svg>
+        </button>
+    </div>
+
+    <div class="speed">
+        <label for="speed">Speed</label>
+        <input id="speed" type="range" data-testid="speed"
+               min="@Format(ReadingSession.MinRate)" max="@Format(ReadingSession.MaxRate)" step="@Format(ReadingSession.RateStep)"
+               value="@Format(Session.Rate)" @oninput="OnRateInputAsync" />
+        <output for="speed" data-testid="speed-value">@Format(Session.Rate)×</output>
+    </div>
+
+    <div class="language" role="group" aria-label="Reading language">
+        <div class="segmented">
+            <button type="button" data-testid="language-en" aria-pressed="@Pressed(ReaderLanguage.English)" disabled="@(!HasText)"
+                    @onclick="() => Session.SetLanguageAsync(ReaderLanguage.English)">English</button>
+            <button type="button" data-testid="language-sv" aria-pressed="@Pressed(ReaderLanguage.Swedish)" disabled="@(!HasText)"
+                    @onclick="() => Session.SetLanguageAsync(ReaderLanguage.Swedish)">Swedish</button>
+        </div>
+        @if (HasText)
+        {
+            <span class="detected">Detected: <span data-testid="detected-language">@Session.Document.DetectedLanguage</span></span>
+        }
+    </div>
+
+    <p class="status" role="status" data-testid="status"
+       data-state="@StateName" data-sentence-index="@Session.HighlightedSentenceIndex" data-word-index="@Session.HighlightedWordIndex"
+       data-current-time="@Format(Session.CurrentTime)" data-rate="@Format(Session.Rate)">@StatusText</p>
+
+    @if (Session.State == PlaybackState.LoadingVoice)
+    {
+        <div class="download">
+            <label for="download-progress">Downloading the @(Session.Language == ReaderLanguage.Swedish ? "Swedish" : "English") voice</label>
+            @if (Session.DownloadProgress is { Total: > 0 } progress)
+            {
+                <progress id="download-progress" data-testid="download-progress" max="100" value="@Format(Math.Round(progress.Fraction * 100))"></progress>
+                <span class="download-text">@Format(Math.Floor(progress.Fraction * 100)) % (@Megabytes(progress.Loaded) of @Megabytes(progress.Total) MB)</span>
+            }
+            else
+            {
+                <progress id="download-progress" data-testid="download-progress"></progress>
+                <span class="download-text">Starting…</span>
+            }
+            <p class="download-note">This happens once per language and needs an internet connection.</p>
+        </div>
+    }
+</section>
+
+<div class="alerts" aria-live="polite">
+    @if (_pdfError is not null)
+    {
+        <div class="message error" data-testid="error-message">
+            <p><strong>Could not open @(_fileName ?? "the file").</strong> @_pdfError Try another PDF.</p>
+        </div>
+    }
+    else if (Session.ErrorMessage is not null)
+    {
+        <div class="message error" data-testid="error-message">
+            <p>@Session.ErrorMessage</p>
+            <button type="button" @onclick="Session.PlayAsync">Try again</button>
+        </div>
+    }
+</div>
+
+<main class="content">
+    @if (_extracting)
+    {
+        @* The status in the control bar announces this; the card is only visual. *@
+        <div class="state-card" aria-hidden="true">
+            <span class="spinner"></span>
+            <p class="state-title">Reading the PDF…</p>
+        </div>
+    }
+    <div aria-live="polite">
+        @if (_documentLoaded && Session.Document.IsEmpty)
+        {
+            <div class="state-card">
+                <p class="state-title" data-testid="no-text-message">No readable text in this PDF</p>
+                <p class="state-text">It may be a scanned document. Reader can read the text in a PDF, but not pictures of text.</p>
+            </div>
+        }
+    </div>
+    @if (HasText)
+    {
+        <ReadingView Document="Session.Document" Language="Session.Language"
+                     CurrentSentenceIndex="Session.HighlightedSentenceIndex" CurrentWordIndex="Session.HighlightedWordIndex"
+                     OnSentenceClick="Session.StartFromAsync" />
+    }
+</main>
+
+@code {
+    private const long MaxPdfSize = 200 * 1024 * 1024;
+
+    private ElementReference _dropZone;
+    private InputFile? _fileInput;
+    private IJSObjectReference? _pageModule;
+    private IJSObjectReference? _dropHandle;
+    private bool _extracting;
+    private bool _documentLoaded;
+    private int _openCount;
+    private string? _fileName;
+    private string? _pdfError;
+    private (int Sentence, int Word) _followed = (-1, -1);
+
+    private bool HasText => _documentLoaded && !Session.Document.IsEmpty;
+
+    // The drop zone is a large panel until a file is opened, then a compact bar.
+    private bool Compact => _documentLoaded || _extracting;
+
+    private string StateName => _extracting ? "extracting" : Session.State switch
+    {
+        PlaybackState.LoadingVoice => "loading-voice",
+        PlaybackState.Preparing => "preparing",
+        PlaybackState.Playing => "playing",
+        PlaybackState.Paused => "paused",
+        _ => "idle",
+    };
+
+    private string StatusText => _extracting ? "Reading the PDF…" : Session.State switch
+    {
+        PlaybackState.LoadingVoice => "Downloading voice…",
+        PlaybackState.Preparing => "Preparing…",
+        PlaybackState.Playing => "Playing",
+        PlaybackState.Paused => "Paused",
+        _ => "Stopped",
+    };
+
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                _pageModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/readerPage.js");
+                if (_fileInput?.Element is { } input)
+                {
+                    _dropHandle = await _pageModule.InvokeAsync<IJSObjectReference>("initDropZone", input, _dropZone);
+                }
+            }
+
+            var current = (Session.HighlightedSentenceIndex, Session.HighlightedWordIndex);
+            if (_pageModule is not null && current != _followed)
+            {
+                _followed = current;
+                await _pageModule.InvokeVoidAsync("follow", current.HighlightedSentenceIndex);
+            }
+        }
+        catch (JSException)
+        {
+            // Drop and auto-scroll are conveniences; the picker and the reading view still work.
+        }
+    }
+
+    private async Task OpenAsync(InputFileChangeEventArgs e)
+    {
+        // Only the latest open may change the page or load its result; an older, slower one is dropped.
+        var open = ++_openCount;
+        _extracting = true;
+        _documentLoaded = false;
+        _pdfError = null;
+        _fileName = e.File.Name;
+        await Session.LoadDocumentAsync(ReaderDocument.Empty);
+        if (open != _openCount)
+        {
+            return;
+        }
+
+        StateHasChanged();
+
+        string? error = null;
+        ReaderDocument? document = null;
+        try
+        {
+            if (e.File.Size > MaxPdfSize)
+            {
+                error = $"The file is larger than {MaxPdfSize / (1024 * 1024)} MB.";
+            }
+            else
+            {
+                await using var stream = e.File.OpenReadStream(MaxPdfSize);
+                var text = await PdfTextExtractor.ExtractAsync(stream);
+                document = text.IsEmpty ? ReaderDocument.Empty : ReaderDocument.FromPages(text.Pages);
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            error = ex.Message;
+        }
+        catch (IOException)
+        {
+            error = "The file could not be read.";
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while reading it.";
+        }
+
+        if (open != _openCount)
+        {
+            return;
+        }
+
+        if (document is not null)
+        {
+            await Session.LoadDocumentAsync(document);
+            if (open != _openCount)
+            {
+                return;
+            }
+
+            _documentLoaded = true;
+        }
+
+        _pdfError = error;
+        _extracting = false;
+    }
+
+    private Task OnRateInputAsync(ChangeEventArgs e)
+        => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var rate)
+            ? Session.SetRateAsync(rate)
+            : Task.CompletedTask;
+
+    private string Pressed(ReaderLanguage language) => HasText && Session.Language == language ? "true" : "false";
+
+    private static string Format(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static string Megabytes(long bytes) => (bytes / 1_000_000.0).ToString("0.0", CultureInfo.InvariantCulture);
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        Session.Changed -= OnSessionChanged;
+        try
+        {
+            if (_dropHandle is not null)
+            {
+                await _dropHandle.InvokeVoidAsync("dispose");
+                await _dropHandle.DisposeAsync();
+            }
+
+            if (_pageModule is not null)
+            {
+                await _pageModule.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+    }
+}

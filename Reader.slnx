@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Reader.Core/Reader.Core.csproj" />
+    <Project Path="src/Reader/Reader.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Reader.Core.Tests/Reader.Core.Tests.csproj" />
+    <Project Path="tests/Reader.BrowserTests/Reader.BrowserTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,47 @@
+@using Reader.Core
+@* The document as paragraphs. Re-renders only when the document or the highlighted sentence/word changes. *@
+
+<article class="reading-view" data-testid="reading-view" lang="@(Language == ReaderLanguage.Swedish ? "sv" : "en")">
+    @foreach (var paragraph in Document.Paragraphs)
+    {
+        <ParagraphView @key="paragraph.Index"
+                       Paragraph="paragraph"
+                       CurrentSentenceIndex="@(Contains(paragraph, CurrentSentenceIndex) ? CurrentSentenceIndex : -1)"
+                       CurrentWordIndex="@(Contains(paragraph, CurrentSentenceIndex) ? CurrentWordIndex : -1)"
+                       OnSentenceClick="OnSentenceClick" />
+    }
+</article>
+
+@code {
+    private ReaderDocument? _renderedDocument;
+    private ReaderLanguage _renderedLanguage;
+    private int _renderedSentence = int.MinValue;
+    private int _renderedWord = int.MinValue;
+
+    [Parameter, EditorRequired] public ReaderDocument Document { get; set; } = ReaderDocument.Empty;
+
+    [Parameter] public ReaderLanguage Language { get; set; }
+
+    [Parameter] public int CurrentSentenceIndex { get; set; } = -1;
+
+    [Parameter] public int CurrentWordIndex { get; set; } = -1;
+
+    [Parameter] public EventCallback<int> OnSentenceClick { get; set; }
+
+    protected override bool ShouldRender()
+        => !ReferenceEquals(_renderedDocument, Document)
+           || _renderedLanguage != Language
+           || _renderedSentence != CurrentSentenceIndex
+           || _renderedWord != CurrentWordIndex;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _renderedDocument = Document;
+        _renderedLanguage = Language;
+        _renderedSentence = CurrentSentenceIndex;
+        _renderedWord = CurrentWordIndex;
+    }
+
+    private static bool Contains(ReaderParagraph paragraph, int sentenceIndex)
+        => sentenceIndex >= paragraph.Sentences[0].Index && sentenceIndex <= paragraph.Sentences[^1].Index;
+}
