@@ -10,12 +10,12 @@ public class RoundOneRegressionTests
         => Assert.Equal(new[] { first, second }, new SentenceSplitter().Split(input).Select(s => s.Text));
 
     [Theory]
-    [InlineData("THE AND OF IN. Jag har.", ReaderLanguage.English)]
-    [InlineData("JAG HAR INTE TID och det kan vi. The end.", ReaderLanguage.Swedish)]
-    [InlineData("the and och att", ReaderLanguage.English)]
-    [InlineData("jag har inte tid i dag", ReaderLanguage.Swedish)]
-    public void Mixed_text_uses_the_stronger_evidence_and_english_for_a_tie(string input, ReaderLanguage expected)
-        => Assert.Equal(expected, new LanguageDetector().Detect(input));
+    [InlineData("THE AND OF IN. Jag har.", "en")]
+    [InlineData("JAG HAR INTE TID och det kan vi. The end.", "sv")]
+    [InlineData("the and och att", "en")]
+    [InlineData("jag har inte tid i dag", "sv")]
+    public void Mixed_text_uses_the_stronger_evidence_and_english_for_a_tie(string input, string expected)
+        => Assert.Equal(expected, new LanguageDetector().Detect(input).Code);
 
     [Fact]
     public void Single_word_owns_the_entire_timeline()

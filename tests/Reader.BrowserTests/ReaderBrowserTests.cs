@@ -18,7 +18,7 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
     {
         output.WriteLine($"Transport: {fixture.Transport}; persistent profile: {Path.Combine(Path.GetTempPath(), "Reader.BrowserTests", "edge-profile")}");
         var page = await fixture.Context.NewPageAsync();
-        page.Console += (_, message) => { if (message.Type == "error") errors.Add(message.Text); };
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add($"{message.Text} [{message.Location}]"); };
         page.PageError += (_, error) => errors.Add(error);
         await page.GotoAsync(fixture.BaseUrl);
         await Id(page, "file-input").WaitForAsync(new() { State = WaitForSelectorState.Attached });
@@ -41,6 +41,198 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
         output.WriteLine($"PASS {document}: all {actual.Length} paragraphs match the UTF-8 expected text exactly.");
     }
 
+    private static async Task Paste(IPage page, string text)
+    {
+        if (!await Id(page, "paste-text").IsVisibleAsync())
+            await page.Locator(".paste-toggle summary").ClickAsync();
+        await Id(page, "paste-text").FillAsync(text);
+        await Expect(Id(page, "paste-read")).ToBeEnabledAsync();
+        await Id(page, "paste-read").ClickAsync();
+        await Expect(Id(page, "reading-view")).ToHaveTextAsync(text);
+        await State(page, "idle");
+    }
+
+    [BrowserTheory]
+    [InlineData("swedish.docx", true)]
+    [InlineData("swedish.txt", false)]
+    public async Task Swedish_word_and_text_files_keep_the_text_and_detect_swedish(string file, bool play)
+    {
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await WatchForErrorBanners(page);
+            var accepted = await Id(page, "file-input").GetAttributeAsync("accept");
+            foreach (var extension in new[] { ".pdf", ".docx", ".txt", ".md" }) Assert.Contains(extension, accepted);
+            await Id(page, "file-input").SetInputFilesAsync(fixture.Asset(file));
+            await Expect(Id(page, "reading-view")).ToBeVisibleAsync();
+            await Expect(Id(page, "detected-language")).ToHaveTextAsync("Swedish");
+            await Expect(Id(page, "reading-view")).ToHaveAttributeAsync("lang", "sv");
+            var text = Normalize(await Id(page, "reading-view").InnerTextAsync());
+            foreach (var paragraph in File.ReadAllLines(fixture.Asset("swedish.txt")).Where(l => !string.IsNullOrWhiteSpace(l)))
+                Assert.Contains(Normalize(paragraph), text);
+            Assert.Contains("Åsa, Örjan och Ärlige Älg-Åke gick över ån", text);
+            if (file.EndsWith(".docx", StringComparison.Ordinal))
+            {
+                Assert.Contains("Tabellcell ett: blåbär och lingon.", text);
+                Assert.Contains("Tabellcell två: äpplen och päron.", text);
+                Assert.Contains("Det här stycket har en ändring.", text);
+                Assert.DoesNotContain("borttagen text", text);
+                Assert.DoesNotContain("Testdokument för Reader – Om läsning på svenska", text);
+            }
+            await State(page, "idle");
+            if (play)
+            {
+                await Id(page, "play").ClickAsync();
+                await State(page, "playing");
+                await Until(page, "() => window.__audio && !window.__audio.paused && window.__audio.currentTime > 0.1");
+                await Until(page, "() => +document.querySelector('[data-testid=status]').dataset.sentenceIndex > 0", timeout: 60_000);
+                await Expect(page.Locator(".current-sentence")).ToHaveCountAsync(1);
+            }
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+            output.WriteLine($"PASS {file}: Swedish text and detection; playback and natural sentence advance checked: {play}.");
+        }
+        finally { foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error); await page.CloseAsync(); }
+    }
+
+    [BrowserFact]
+    public async Task Pasted_english_text_loads_without_autoplay_and_can_play_then_stop()
+    {
+        const string text = "The reader can speak the text that we paste into this box. This second sentence keeps the reading going for a little longer.";
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await WatchForErrorBanners(page);
+            await Expect(Id(page, "paste-read")).ToBeDisabledAsync();
+            await Id(page, "paste-text").FillAsync(" \r\n\t ");
+            await Expect(Id(page, "paste-read")).ToBeDisabledAsync();
+            await Paste(page, text);
+            await Expect(Id(page, "sentence")).ToHaveCountAsync(2);
+            await Expect(Id(page, "detected-language")).ToHaveTextAsync("English");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "-1");
+            Assert.True(await page.EvaluateAsync<bool>("!window.__audio || window.__audio.paused"));
+            await Id(page, "play").ClickAsync();
+            await State(page, "playing");
+            await Until(page, "() => !window.__audio.paused && window.__audio.currentTime > 0.1");
+            await Id(page, "stop").ClickAsync();
+            await State(page, "idle");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "-1");
+            Assert.True(await page.EvaluateAsync<bool>("window.__audio.paused"));
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+        }
+        finally { foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error); await page.CloseAsync(); }
+    }
+
+    [BrowserFact]
+    public async Task Pasting_while_a_document_plays_stops_audio_and_replaces_the_text()
+    {
+        const string text = "The replacement text is now ready to read. The previous document has stopped playing.";
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await WatchForErrorBanners(page);
+            await Load(page, "english");
+            await Id(page, "sentence").Nth(1).ClickAsync();
+            await State(page, "playing");
+            await Until(page, "() => !window.__audio.paused && window.__audio.currentTime > 0.1");
+            await page.EvaluateAsync("window.__previousAudio = window.__audio");
+            await Expect(Id(page, "paste-text")).ToBeHiddenAsync();
+            await Paste(page, text);
+            await Expect(Id(page, "sentence")).ToHaveCountAsync(2);
+            await Expect(Id(page, "detected-language")).ToHaveTextAsync("English");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "-1");
+            await Expect(page.Locator(".current-sentence, .current-word")).ToHaveCountAsync(0);
+            await Expect(Id(page, "paste-text")).ToBeHiddenAsync();
+            await Task.Delay(500);
+            Assert.True(await page.EvaluateAsync<bool>("window.__previousAudio.paused"));
+            await State(page, "idle");
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+        }
+        finally { foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error); await page.CloseAsync(); }
+    }
+
+    [BrowserFact]
+    public async Task Legacy_word_file_shows_the_supported_types_message()
+    {
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await Id(page, "file-input").SetInputFilesAsync(new FilePayload
+            {
+                Name = "notes.doc", MimeType = "application/msword", Buffer = System.Text.Encoding.UTF8.GetBytes("Notes to read.")
+            });
+            await Expect(Id(page, "error-message")).ToContainTextAsync("Reader opens PDF, Word (.docx), text and Markdown (.md) files.");
+            await Expect(Id(page, "reading-view")).ToHaveCountAsync(0);
+            await Expect(Id(page, "play")).ToBeDisabledAsync();
+            Assert.Empty(errors);
+        }
+        finally { await page.CloseAsync(); }
+    }
+
+    [BrowserFact]
+    public async Task Markdown_file_opens_without_its_markup_and_bionic_bolds_word_starts_and_is_remembered()
+    {
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await Id(page, "file-input").SetInputFilesAsync(new FilePayload
+            {
+                Name = "notes.md", MimeType = "text/markdown",
+                Buffer = System.Text.Encoding.UTF8.GetBytes("# Reading notes\n\nSome **bold** words and a [link](https://example.com).\n\n- First item\n")
+            });
+            var view = Id(page, "reading-view");
+            await Expect(view).ToBeVisibleAsync();
+            var expected = new[] { "Reading notes", "Some bold words and a link.", "First item" };
+            Assert.Equal(expected, (await view.Locator("p").AllTextContentsAsync()).Select(Normalize).ToArray());
+
+            await Expect(Id(page, "bionic")).Not.ToBeCheckedAsync();
+            await Expect(view.Locator("b")).ToHaveCountAsync(0);
+            await Id(page, "bionic").CheckAsync();
+            await Expect(view.Locator("b")).ToHaveCountAsync(10);
+            Assert.Equal(new[] { "Read", "not", "So", "bo", "wor", "a", "a", "li", "Fir", "it" }, await view.Locator("b").AllTextContentsAsync());
+            Assert.Equal(expected, (await view.Locator("p").AllTextContentsAsync()).Select(Normalize).ToArray());
+            Assert.Equal("on", await page.EvaluateAsync<string>("localStorage.getItem('reader-bionic')"));
+
+            await page.ReloadAsync();
+            await Expect(Id(page, "bionic")).ToBeCheckedAsync();
+            await Id(page, "bionic").UncheckAsync();
+            Assert.Null(await page.EvaluateAsync<string?>("localStorage.getItem('reader-bionic')"));
+            Assert.Empty(errors);
+        }
+        finally
+        {
+            await page.EvaluateAsync("localStorage.removeItem('reader-bionic')");
+            await page.CloseAsync();
+        }
+    }
+
+    [BrowserFact]
+    public async Task Whitespace_text_file_shows_the_non_pdf_no_text_message()
+    {
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await Id(page, "file-input").SetInputFilesAsync(new FilePayload
+            {
+                Name = "blank.txt", MimeType = "text/plain", Buffer = System.Text.Encoding.UTF8.GetBytes("  \r\n\t  ")
+            });
+            await Expect(Id(page, "no-text-message")).ToHaveTextAsync("No readable text in this file");
+            await Expect(Id(page, "reading-view")).ToHaveCountAsync(0);
+            await Expect(Id(page, "play")).ToBeDisabledAsync();
+            await Expect(Id(page, "error-message")).ToHaveCountAsync(0);
+            Assert.Empty(errors);
+        }
+        finally { await page.CloseAsync(); }
+    }
+
     [BrowserTheory]
     [InlineData("english", "en", "sv", "en_US-ryan-medium")]
     [InlineData("swedish", "sv", "en", "sv_SE-nst-medium")]
@@ -52,12 +244,12 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
         {
             await Load(page, document);
             await CheckText(page, document);
-            await Expect(Id(page, "language-" + language)).ToHaveAttributeAsync("aria-pressed", "true");
-            await Id(page, "language-" + otherLanguage).ClickAsync();
-            await Expect(Id(page, "language-" + otherLanguage)).ToHaveAttributeAsync("aria-pressed", "true");
+            await Expect(Id(page, "language")).ToHaveValueAsync(language);
+            await Id(page, "language").SelectOptionAsync(otherLanguage);
+            await Expect(Id(page, "language")).ToHaveValueAsync(otherLanguage);
             await Expect(Id(page, "reading-view")).ToHaveAttributeAsync("lang", otherLanguage);
             await Expect(Id(page, "detected-language")).ToHaveTextAsync(document == "english" ? "English" : "Swedish");
-            await Id(page, "language-" + language).ClickAsync();
+            await Id(page, "language").SelectOptionAsync(language);
             output.WriteLine("PASS detected language and manual override.");
 
             var cached = await page.EvaluateAsync<bool>("""
@@ -417,6 +609,387 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
         Assert.False(await page.EvaluateAsync<bool>("window.__errorBannerSeen"), "An error banner appeared during the interaction.");
     }
 
+    private static async Task GateDutchDownloads(IBrowserContext context)
+    {
+        // Keep real downloads, bytes, storage and synthesis. Hold each model's stream after
+        // its first chunk so both voice switches happen during a download on every run.
+        await context.AddInitScriptAsync("""
+            window.__downloads = {};
+            window.__playCalls = 0;
+            const originalFetch = window.fetch.bind(window);
+            window.fetch = async (...args) => {
+              const response = await originalFetch(...args);
+              const url = typeof args[0] === 'string' ? args[0] : args[0].url;
+              const voice = ['nl_BE-nathalie-x_low', 'nl_BE-rdh-x_low']
+                .find(id => new URL(url, location.href).pathname.endsWith('/' + id + '.onnx'));
+              if (!voice || !response.ok || !response.body) return response;
+              const reader = response.body.getReader();
+              const download = window.__downloads[voice] = { waiting: false };
+              const gate = new Promise(resolve => download.release = resolve);
+              const stream = new ReadableStream({
+                async start(controller) {
+                  try {
+                    const first = await reader.read();
+                    if (!first.done) controller.enqueue(first.value);
+                    download.waiting = true;
+                    await gate;
+                    for (;;) {
+                      const {done, value} = await reader.read();
+                      if (done) break;
+                      controller.enqueue(value);
+                    }
+                    controller.close();
+                    download.finished = true;
+                  } catch (error) { controller.error(error); }
+                }
+              });
+              return new Response(stream, {status: response.status, headers: response.headers});
+            };
+            const originalPlay = HTMLMediaElement.prototype.play;
+            HTMLMediaElement.prototype.play = function() {
+              window.__playCalls++;
+              window.__audio = this;
+              return originalPlay.call(this);
+            };
+            """);
+    }
+
+    private static async Task WatchStates(IPage page)
+        => await page.EvaluateAsync("""
+            () => {
+              const status = document.querySelector('[data-testid=status]');
+              window.__states = [status.dataset.state];
+              new MutationObserver(() => window.__states.push(status.dataset.state))
+                .observe(status, {attributes:true, attributeFilter:['data-state']});
+            }
+            """);
+
+    [BrowserFact]
+    public async Task Language_does_not_download_but_voice_choice_downloads_without_autoplay_then_play_reuses_it()
+    {
+        const string voice = "nl_BE-nathalie-x_low";
+        await using var browser = await fixture.LaunchFreshBrowserAsync();
+        await using var context = await browser.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        await fixture.ConfigureFreshContextAsync(context);
+        await GateDutchDownloads(context);
+        var errors = new List<string>();
+        var requests = new List<string>();
+        var page = await context.NewPageAsync();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add($"{message.Text} [{message.Location}]"); };
+        page.PageError += (_, error) => errors.Add(error);
+        page.Request += (_, request) => { if (new Uri(request.Url).Host == "huggingface.co") requests.Add(request.Url); };
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl);
+            await Load(page, "swedish");
+            await WatchForErrorBanners(page);
+            await WatchStates(page);
+            await Id(page, "language").SelectOptionAsync("nl");
+            await Task.Delay(3000);
+            await State(page, "idle");
+            Assert.All(await page.EvaluateAsync<string[]>("window.__states"), state => Assert.Equal("idle", state));
+            Assert.Empty(requests);
+            await Expect(Id(page, "download-progress")).ToHaveCountAsync(0);
+
+            await Id(page, "voice").SelectOptionAsync(voice);
+            await Until(page, "voice => window.__downloads[voice]?.waiting === true", voice, 120_000);
+            await State(page, "loading-voice");
+            await Expect(Id(page, "download-progress")).ToBeVisibleAsync();
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", voice);
+            Assert.Equal(0, await page.EvaluateAsync<int>("window.__playCalls"));
+            await page.EvaluateAsync("voice => window.__downloads[voice].release()", voice);
+            await State(page, "idle");
+            await Expect(Id(page, "download-progress")).ToHaveCountAsync(0);
+            await Task.Delay(500);
+            Assert.Equal(0, await page.EvaluateAsync<int>("window.__playCalls"));
+            Assert.Single(requests, url => new Uri(url).AbsolutePath.EndsWith(voice + ".onnx", StringComparison.Ordinal));
+
+            await page.EvaluateAsync("window.__states = []");
+            var requestCount = requests.Count;
+            await Id(page, "play").ClickAsync();
+            await State(page, "playing");
+            await Until(page, "() => window.__audio && !window.__audio.paused && window.__audio.currentTime > 0.1");
+            Assert.DoesNotContain("loading-voice", await page.EvaluateAsync<string[]>("window.__states"));
+            Assert.Equal(requestCount, requests.Count);
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+            output.WriteLine("PASS fresh context: language idle for 3 seconds without Hugging Face requests; voice choice downloads with progress, returns idle without autoplay; Play reuses it without loading-voice or another request.");
+        }
+        finally { foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error); }
+    }
+
+    [BrowserFact]
+    public async Task Rapid_voice_choices_finish_idle_with_the_last_voice_and_no_autoplay()
+    {
+        const string firstVoice = "nl_BE-nathalie-x_low";
+        const string lastVoice = "nl_BE-rdh-x_low";
+        await using var browser = await fixture.LaunchFreshBrowserAsync();
+        await using var context = await browser.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        await fixture.ConfigureFreshContextAsync(context);
+        await GateDutchDownloads(context);
+        var errors = new List<string>();
+        var page = await context.NewPageAsync();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add($"{message.Text} [{message.Location}]"); };
+        page.PageError += (_, error) => errors.Add(error);
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl);
+            await Load(page, "swedish");
+            await WatchForErrorBanners(page);
+            await Id(page, "language").SelectOptionAsync("nl");
+            await Id(page, "voice").SelectOptionAsync(firstVoice);
+            await Until(page, "voice => window.__downloads[voice]?.waiting === true", firstVoice, 120_000);
+            await Id(page, "voice").SelectOptionAsync(lastVoice);
+            await Until(page, "voice => window.__downloads[voice]?.waiting === true", lastVoice, 120_000);
+            await State(page, "loading-voice");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", lastVoice);
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "-1");
+            // Finish C first, then let superseded B finish late to detect stale state/errors.
+            await page.EvaluateAsync("voice => window.__downloads[voice].release()", lastVoice);
+            await State(page, "idle");
+            await page.EvaluateAsync("voice => window.__downloads[voice].release()", firstVoice);
+            await Until(page, "voice => window.__downloads[voice].finished === true", firstVoice);
+            using var snapshot = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "src", "Reader.Core", "Voices", "piper-voices.json")));
+            var expectedBytes = snapshot.RootElement.EnumerateArray().Single(v => v.GetProperty("key").GetString() == firstVoice).GetProperty("onnxBytes").GetInt64();
+            await Until(page, """
+                async ({voice, bytes}) => {
+                  const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('piper');
+                  return (await (await directory.getFileHandle(voice + '.onnx')).getFile()).size === bytes;
+                }
+                """, new { voice = firstVoice, bytes = expectedBytes });
+            await Task.Delay(500);
+            await State(page, "idle");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", lastVoice);
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "-1");
+            await Expect(page.Locator(".current-sentence, .current-word")).ToHaveCountAsync(0);
+            await Expect(Id(page, "download-progress")).ToHaveCountAsync(0);
+            Assert.Equal(0, await page.EvaluateAsync<int>("window.__playCalls"));
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+            output.WriteLine("PASS fresh context: B then C download without Play; C completes first; late B leaves C selected and idle, with no autoplay or transient error.");
+        }
+        finally { foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error); }
+    }
+
+    [BrowserFact]
+    public async Task Switching_away_and_back_during_fresh_voice_downloads_can_play_both_voices()
+    {
+        const string firstVoice = "nl_BE-nathalie-x_low";
+        const string secondVoice = "nl_BE-rdh-x_low";
+        await using var browser = await fixture.LaunchFreshBrowserAsync();
+        await using var context = await browser.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        await fixture.ConfigureFreshContextAsync(context);
+        await GateDutchDownloads(context);
+        var errors = new List<string>();
+        var page = await context.NewPageAsync();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add($"{message.Text} [{message.Location}]"); };
+        page.PageError += (_, error) => errors.Add(error);
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl);
+            await Id(page, "file-input").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await WatchForErrorBanners(page);
+            await Load(page, "english");
+            Assert.False(await page.EvaluateAsync<bool>("async () => { const root = await navigator.storage.getDirectory(); try { await root.getDirectoryHandle('piper'); return true; } catch { return false; } }"));
+            await Id(page, "language").SelectOptionAsync("nl");
+            await Id(page, "voice").SelectOptionAsync(firstVoice);
+            await Id(page, "play").ClickAsync();
+            await Until(page, "voice => window.__downloads[voice]?.waiting === true", firstVoice, 120_000);
+            await State(page, "loading-voice");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", firstVoice);
+
+            await Id(page, "voice").SelectOptionAsync(secondVoice);
+            await Id(page, "play").ClickAsync();
+            await Until(page, "voice => window.__downloads[voice]?.waiting === true", secondVoice, 120_000);
+            await State(page, "loading-voice");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", secondVoice);
+
+            await Id(page, "voice").SelectOptionAsync(firstVoice);
+            await Id(page, "play").ClickAsync();
+            await State(page, "loading-voice");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", firstVoice);
+            await page.EvaluateAsync("() => Object.values(window.__downloads).forEach(download => download.release())");
+            await State(page, "playing");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", firstVoice);
+            await Until(page, "() => !window.__audio.paused && +document.querySelector('[data-testid=status]').dataset.currentTime > 0.1");
+
+            await Id(page, "voice").SelectOptionAsync(secondVoice);
+            await Id(page, "play").ClickAsync();
+            await State(page, "playing");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", secondVoice);
+            await Until(page, "() => !window.__audio.paused && +document.querySelector('[data-testid=status]').dataset.currentTime > 0.1");
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+            output.WriteLine("PASS fresh context: Nathalie x-low and RDH x-low downloads overlap; returning to each voice plays real audio with matching voice status.");
+        }
+        finally
+        {
+            foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error);
+        }
+    }
+
+    private async Task CheckVoicePicker(IPage page, string[] voices, string selected)
+    {
+        using var snapshot = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fixture.Root, "src", "Reader.Core", "Voices", "piper-voices.json")));
+        var family = selected.Split('_')[0];
+        var expected = snapshot.RootElement.EnumerateArray().Where(v => v.GetProperty("languageFamily").GetString() == family)
+            .Select(v => v.GetProperty("key").GetString()!).Order().ToArray();
+        var actual = await Id(page, "voice").Locator("option").EvaluateAllAsync<string[]>("options => options.map(option => option.value)");
+        Assert.Equal(expected, actual.Order().ToArray());
+        Assert.All(voices, voice => Assert.Contains(voice, actual));
+        await Expect(Id(page, "voice")).ToHaveValueAsync(selected);
+        await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", selected);
+    }
+
+    [BrowserFact]
+    public async Task Language_picker_offers_the_catalog_and_german_updates_voice_and_reading_language()
+    {
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await Load(page, "english");
+            Assert.True(await Id(page, "language").Locator("option").CountAsync() > 20);
+            await Id(page, "language").SelectOptionAsync("de");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", new Regex("^de_"));
+            await Expect(Id(page, "reading-view")).ToHaveAttributeAsync("lang", "de");
+            await Expect(Id(page, "detected-language")).ToHaveTextAsync("English");
+            Assert.Empty(errors);
+        }
+        finally { await page.CloseAsync(); }
+    }
+
+    [BrowserFact]
+    public async Task Fresh_swedish_lisa_download_plays_real_audio_at_three_times_speed()
+    {
+        await using var browser = await fixture.LaunchFreshBrowserAsync();
+        await using var context = await browser.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        await fixture.ConfigureFreshContextAsync(context);
+        await context.AddInitScriptAsync("""
+            window.__modelBytes = 0;
+            const fetchActual = window.fetch.bind(window);
+            window.fetch = async (...args) => {
+              const response = await fetchActual(...args);
+              if (String(args[0]).includes('sv_SE-lisa-medium.onnx'))
+                window.__modelBytes += +(response.headers.get('content-length') || 0);
+              return response;
+            };
+            const playActual = HTMLMediaElement.prototype.play;
+            HTMLMediaElement.prototype.play = function() { window.__audio = this; return playActual.call(this); };
+            """);
+        var errors = new List<string>();
+        var page = await context.NewPageAsync();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add($"{message.Text} [{message.Location}]"); };
+        page.PageError += (_, error) => errors.Add(error);
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl);
+            await Load(page, "swedish");
+            await WatchForErrorBanners(page);
+            await Id(page, "voice").SelectOptionAsync("sv_SE-lisa-medium");
+            await State(page, "idle");
+            await Id(page, "speed").FillAsync("3");
+            await Id(page, "sentence").Nth(1).ClickAsync();
+            await State(page, "playing");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-voice", "sv_SE-lisa-medium");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-rate", "3");
+            await Until(page, "() => window.__audio.playbackRate === 3 && !window.__audio.paused && window.__audio.currentTime > 0.1");
+            var time = await page.EvaluateAsync<double>("window.__audio.currentTime");
+            await Until(page, "time => window.__audio.currentTime > time", time);
+            Assert.True(await page.EvaluateAsync<double>("window.__modelBytes") > 0, "Fresh context must download Lisa's model.");
+            output.WriteLine($"Lisa fresh model/config download: {await page.EvaluateAsync<double>("window.__modelBytes") / 1_000_000:0.000} MB.");
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+        }
+        finally { foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error); }
+    }
+
+    [BrowserFact]
+    public async Task Theme_override_survives_reload_and_system_restores_dark_preference()
+    {
+        await using var browser = await fixture.LaunchFreshBrowserAsync();
+        await using var context = await browser.NewContextAsync(new() { ColorScheme = ColorScheme.Dark, ServiceWorkers = ServiceWorkerPolicy.Block });
+        await fixture.ConfigureFreshContextAsync(context);
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.Console += (_, message) => { if (message.Type == "error") errors.Add($"{message.Text} [{message.Location}]"); };
+        page.PageError += (_, error) => errors.Add(error);
+        await page.GotoAsync(fixture.BaseUrl);
+        var html = page.Locator("html");
+        await Expect(Id(page, "theme")).ToHaveValueAsync("system");
+        Assert.Null(await html.GetAttributeAsync("data-theme"));
+        await Expect(html).ToHaveCSSAsync("background-color", "rgb(22, 22, 23)");
+        await Id(page, "theme").SelectOptionAsync("light");
+        await Expect(html).ToHaveAttributeAsync("data-theme", "light");
+        await Expect(html).ToHaveCSSAsync("background-color", "rgb(246, 245, 242)");
+        Assert.Equal("light", await page.EvaluateAsync<string>("localStorage.getItem('reader-theme')"));
+        await page.ReloadAsync();
+        await Expect(Id(page, "theme")).ToHaveValueAsync("light");
+        await Expect(html).ToHaveAttributeAsync("data-theme", "light");
+        await Expect(html).ToHaveCSSAsync("background-color", "rgb(246, 245, 242)");
+        await Id(page, "theme").SelectOptionAsync("system");
+        await Until(page, "() => !document.documentElement.hasAttribute('data-theme') && localStorage.getItem('reader-theme') === null");
+        await Expect(html).ToHaveCSSAsync("background-color", "rgb(22, 22, 23)");
+        Assert.Empty(errors);
+    }
+
+    [BrowserFact]
+    public async Task Voice_picker_stops_playback_keeps_position_and_remembers_each_language()
+    {
+        string[] english = ["en_US-ryan-medium", "en_US-lessac-low"];
+        string[] swedish = ["sv_SE-nst-medium", "sv_SE-lisa-medium"];
+        var errors = new List<string>();
+        var page = await Open(errors);
+        try
+        {
+            await WatchForErrorBanners(page);
+            await Load(page, "english");
+            await CheckVoicePicker(page, english, english[0]);
+            // Use a nonzero position so resetting to the first sentence cannot pass.
+            await Id(page, "sentence").Nth(1).ClickAsync();
+            await State(page, "playing");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "1");
+            await Id(page, "voice").SelectOptionAsync(english[1]);
+            await State(page, "idle");
+            await CheckVoicePicker(page, english, english[1]);
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "1");
+            await Expect(page.Locator(".current-sentence")).ToHaveAttributeAsync("data-sentence-index", "1");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-current-time", "0");
+            Assert.True(await page.EvaluateAsync<bool>("window.__audio.paused"));
+            await Id(page, "play").ClickAsync();
+            await State(page, "playing");
+            await CheckVoicePicker(page, english, english[1]);
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-sentence-index", "1");
+            await Until(page, "() => +document.querySelector('[data-testid=status]').dataset.currentTime > 0.1 && !window.__audio.paused");
+            var time = double.Parse((await Id(page, "status").GetAttributeAsync("data-current-time"))!, System.Globalization.CultureInfo.InvariantCulture);
+            await Until(page, "time => +document.querySelector('[data-testid=status]').dataset.currentTime > time", time);
+            output.WriteLine("PASS English catalog/default; switching to Lessac stops real audio, keeps sentence 1, and Play advances status time.");
+
+            await Id(page, "language").SelectOptionAsync("sv");
+            await State(page, "idle");
+            await CheckVoicePicker(page, swedish, swedish[0]);
+            Assert.True(await page.EvaluateAsync<bool>("window.__audio.paused"));
+            await Id(page, "language").SelectOptionAsync("en");
+            await CheckVoicePicker(page, english, english[1]);
+            output.WriteLine("PASS Swedish catalog/default and English selection restored after language round trip.");
+
+            await Load(page, "swedish");
+            await CheckVoicePicker(page, swedish, swedish[0]);
+            await Id(page, "play").ClickAsync();
+            await State(page, "playing");
+            await CheckVoicePicker(page, swedish, swedish[0]);
+            await Until(page, "() => +document.querySelector('[data-testid=status]').dataset.currentTime > 0.1 && !window.__audio.paused");
+            await NoErrorBanners(page);
+            Assert.Empty(errors);
+            output.WriteLine("PASS Swedish PDF plays with NST default; no transient banners, console errors or page errors.");
+        }
+        finally
+        {
+            foreach (var error in errors) output.WriteLine("BROWSER ERROR: " + error);
+            await page.CloseAsync();
+        }
+    }
+
     [BrowserTheory]
     [InlineData(2)]
     [InlineData(5)]
@@ -490,18 +1063,18 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
             // Immediate interaction after the sentence click in the first case; during the
             // in-flight load in the second. Neither case waits for Playing before changing speed.
             Assert.NotEqual("playing", await Id(page, "status").GetAttributeAsync("data-state"));
-            await Id(page, "speed").FillAsync("2");
-            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-rate", "2");
+            await Id(page, "speed").FillAsync("3");
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-rate", "3");
             await Until(page, "() => typeof window.__releaseAudioLoad === 'function'", timeout: 300_000);
             await State(page, "preparing");
             await page.EvaluateAsync("window.__releaseAudioLoad()");
             await State(page, "playing");
-            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-rate", "2");
-            Assert.Equal(2.0, await page.EvaluateAsync<double>("window.__audio.playbackRate"));
+            await Expect(Id(page, "status")).ToHaveAttributeAsync("data-rate", "3");
+            Assert.Equal(3.0, await page.EvaluateAsync<double>("window.__audio.playbackRate"));
             Assert.False(await page.EvaluateAsync<bool>("window.__audio.paused"));
             await NoErrorBanners(page);
             Assert.Empty(errors);
-            output.WriteLine($"PASS speed selected before Playing (during load: {duringLoad}): status and real audio both use 2×.");
+            output.WriteLine($"PASS speed selected before Playing (during load: {duringLoad}): status and real audio both use 3×.");
         }
         finally { await page.CloseAsync(); }
     }
@@ -515,7 +1088,9 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
         {
             await WatchForErrorBanners(page);
             await Load(page, "english");
-            await Id(page, "play").ClickAsync();
+            // Leave enough audio for the real drags and the one-second observation at 3x;
+            // the short opening sentence can legitimately end during that observation.
+            await Id(page, "sentence").Nth(1).ClickAsync();
             await State(page, "playing");
             var slider = Id(page, "speed");
             var bounds = (await slider.BoundingBoxAsync())!;
@@ -537,7 +1112,7 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
             }
             finally { await page.Mouse.UpAsync(); }
             var finalValue = await slider.InputValueAsync();
-            Assert.Equal("2", finalValue);
+            Assert.Equal("3", finalValue);
             Assert.True(await page.EvaluateAsync<int>("window.__speedInputs") >= 6, "Expected multiple real slider input events.");
             await Expect(Id(page, "status")).ToHaveAttributeAsync("data-rate", finalValue);
             await Until(page, "rate => window.__audio.playbackRate === +rate", finalValue);

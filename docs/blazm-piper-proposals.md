@@ -92,12 +92,22 @@ No position, `currentTime`, `duration` or events are exposed.
 
 ### Voice ids
 
-Both Reader voices are in piper-tts-web's static voice map:
+Reader's two default voices are in piper-tts-web's static voice map:
 `en_US-ryan-medium` → `en/en_US/ryan/medium/en_US-ryan-medium.onnx` and
 `sv_SE-nst-medium` → `sv/sv_SE/nst/medium/sv_SE-nst-medium.onnx`. Blazm.Piper also has them as
 `PiperVoices.EnglishUsMaleRyan` and `PiperVoices.SwedishNst`. The Swedish model URL answered
 HTTP 302 to the Hugging Face CDN on 2026-11-28. Both were downloaded and synthesized in Edge on
 2026-11-28 (through Reader's workarounds).
+
+The voice picker adds `en_US-lessac-medium`, `en_US-hfc_female-medium`, `en_US-amy-medium` and
+`en_GB-alba-medium`, all in `PATH_MAP` (about 63 MB each). Each was downloaded and played audible
+audio in Edge on 2026-11-28. `PATH_MAP` has no Swedish voice besides `sv_SE-nst-medium`.
+
+Since round 11 Reader offers every voice in rhasspy/piper-voices (188 voices in 57 languages,
+snapshot in `src/Reader.Core/Voices/piper-voices.json`, refreshed by `tools/update-voices.mjs`).
+Voices outside `PATH_MAP` work through workaround 4 below; `sv_SE-lisa-medium` and
+`pt_PT-tugão-medium` (non-ASCII id) were downloaded and played audible audio in Edge on 2026-11-28.
+Other languages are not heard one by one.
 
 ### Concurrency and voice switching (important)
 
@@ -111,7 +121,7 @@ voice config are loaded once, in the first session's `init()`, for the first voi
   a new phonemizer instance, but `session.run` calls overlap. Treat it as not safe: Reader should
   run synthesis calls one at a time (a queue or semaphore), which also suits "prepare the next one
   or two sentences ahead".
-- **Reader's workaround (verified):** one `PiperEngine` per language, created with the public
+- **Reader's workaround (verified):** one `PiperEngine` per voice, created with the public
   constructor, each with its own `ModuleUrl` (`./js/piperModule.js?voice=<id>`). That module loads
   piper-tts-web with the same query string, so each voice gets its own module instance and session.
   In Edge the same text gave different audio from the two engines (different size and SHA-256).
@@ -148,7 +158,12 @@ All in `src/Reader/wwwroot/js/piperModule.js`, Reader's own stand-in module that
 2. Loads piper-tts-web 1.0.5 (pinned) with `?voice=<id>`, so each voice has its own session.
 3. Implements `download` itself (same URLs and OPFS file names as piper, progress for the `.onnx`
    file, awaiting the write), filters `stored` to non-empty files and removes empty cached files
-   before `predict`.
+   before `predict`. `stored` lists the cached files itself (piper's lists only `PATH_MAP` voices).
+4. Builds each voice's path from its id (`<family>/<code>/<name>/<quality>/<id>.onnx`), adds it to
+   that module instance's `PATH_MAP` before piper uses it, and downloads from
+   `huggingface.co/rhasspy/piper-voices` instead of piper's `HF_BASE` mirror
+   (`diffusionstudio/piper-voices`), which lacks newer voices such as `sv_SE-lisa-medium` (HTTP 404).
+   piper still finds the files, because it reads cached files by file name only.
 
 Reader also plays clips through its own `wwwroot/js/audioPlayer.js` (one HTMLAudioElement,
 pause/resume, rate, duration, ended and time callbacks) instead of `PiperAudio.PlayAsync`, and runs
@@ -183,7 +198,9 @@ cancelled interop call would free the queue while piper still runs).
 12. **`PiperEngine` lifetime.** Registered as scoped; fine in WebAssembly, but on Blazor Server each
     circuit imports the module again. Document it, or allow a singleton.
 13. **Download progress for the `.onnx.json` file and an overall fraction.** Today `Fraction` is per
-    file, and the progress global is shared, so two parallel downloads mix their progress.
+    file, and the progress global is shared, so two parallel downloads mix their progress. Reader
+    works around it in `VoiceDownloadProgressRouter`: a report counts for a voice only when its
+    `Url` names that voice's `.onnx` file. A per-call progress slot would make that unnecessary.
 14. **piper-tts-web: await the OPFS write in `download()`** and treat empty files as not stored (see
     "Voice download does not wait for the file write"). Until then Blazm.Piper could download and
     store the files itself.
@@ -193,3 +210,12 @@ cancelled interop call would free the queue while piper still runs).
     single-threaded inference blocked the page for about a second per sentence.
 17. **The cancellation token of `SynthesizeAsync` goes to the JS interop call.** Cancelling abandons
     the wait but piper keeps running, so callers cannot rely on it to queue calls safely.
+18. **Unload a voice.** Each voice keeps its ONNX session in its piper-tts-web module instance for
+    the life of the page, and neither piper-tts-web nor `PiperEngine.DisposeAsync` releases it, so
+    Reader's voice picker keeps every voice the user tried in memory. A `ReleaseVoiceAsync` (calling
+    `InferenceSession.release()` and clearing `TtsSession._instance`) would let apps free it.
+19. **More voices in `PiperVoices`.** Only `sv_SE-nst-medium` exists for Swedish, and piper-tts-web
+    1.0.5's `PATH_MAP` has no other Swedish voice (`sv_SE-lisa-medium` is missing), so Reader's picker
+    first offered one Swedish voice. Accepting a model URL for voices outside `PATH_MAP` would lift that.
+    Reader now works around it (workaround 4); a voice list or model-URL option in Blazm.Piper would
+    make the workaround unnecessary.

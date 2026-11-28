@@ -5,12 +5,68 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#161617" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)" data-system="#f6f5f2" />
+    <meta name="theme-color" content="#161617" media="(prefers-color-scheme: dark)" data-system="#161617" />
     <meta name="description" content="Open a PDF and have it read aloud in English or Swedish. The file stays on your computer." />
     <title>Reader</title>
     <base href="/" />
     <link rel="preload" id="webassembly" />
+    <script>
+        // Theme: "light" or "dark" overrides the system setting; "system" (nothing saved) follows it.
+        // This runs before the stylesheet loads, so a saved theme never flashes the other one.
+        window.readerTheme = {
+            saved() {
+                try {
+                    const theme = localStorage.getItem('reader-theme');
+                    return theme === 'light' || theme === 'dark' ? theme : 'system';
+                } catch {
+                    return 'system';
+                }
+            },
+            apply(theme) {
+                const forced = theme === 'light' || theme === 'dark';
+                const root = document.documentElement;
+                if (forced) root.dataset.theme = theme;
+                else delete root.dataset.theme;
+                document.querySelector('meta[name="color-scheme"]').content = forced ? theme : 'light dark';
+                // Each theme-color tag keeps its system colour in data-system; an override uses one colour for both.
+                const bar = { light: '#f6f5f2', dark: '#161617' };
+                for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+                    meta.content = forced ? bar[theme] : meta.dataset.system;
+                }
+            },
+            set(theme) {
+                try {
+                    if (theme === 'light' || theme === 'dark') localStorage.setItem('reader-theme', theme);
+                    else localStorage.removeItem('reader-theme');
+                } catch {
+                    // Storage can be blocked; the theme still applies until the page is closed.
+                }
+                this.apply(theme);
+            },
+        };
+        readerTheme.apply(readerTheme.saved());
+
+        // Bionic text (the start of each word in bold) is off unless the browser has it saved as on.
+        window.readerBionic = {
+            saved() {
+                try {
+                    return localStorage.getItem('reader-bionic') === 'on';
+                } catch {
+                    return false;
+                }
+            },
+            set(on) {
+                try {
+                    if (on) localStorage.setItem('reader-bionic', 'on');
+                    else localStorage.removeItem('reader-bionic');
+                } catch {
+                    // The choice still applies until the page is closed.
+                }
+            },
+        };
+    </script>
+    <link rel="icon" type="image/png" href="icon-192.png" />
     <link rel="stylesheet" href="css/app.css" />
     <!-- If you add any scoped CSS files, uncomment the following to load them
     <link href="Reader.styles.css" rel="stylesheet" /> -->

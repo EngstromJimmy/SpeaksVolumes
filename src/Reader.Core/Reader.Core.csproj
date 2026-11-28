@@ -7,4 +7,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The Piper voice list snapshot; refresh it with `node tools/update-voices.mjs`. -->
+    <EmbeddedResource Include="Voices\piper-voices.json" LogicalName="Reader.Core.Voices.piper-voices.json" />
+  </ItemGroup>
+
 </Project>

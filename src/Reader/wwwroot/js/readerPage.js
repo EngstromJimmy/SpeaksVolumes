@@ -1,4 +1,4 @@
-// Page helpers for Reader: drop a PDF anywhere on the page, and keep the word being read in view.
+// Page helpers for Reader: drop a file anywhere on the page, and keep the word being read in view.
 
 /**
  * Makes the whole page a drop target. A dropped file is handed to the file input, which raises
@@ -31,7 +31,8 @@ export function initDropZone(fileInput, dropZone) {
         event.preventDefault();
         depth = 0;
         setDragging(false);
-        const file = [...event.dataTransfer.files].find(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))
+        // Prefer a file Reader can open; any other file still goes through, so Blazor shows the message.
+        const file = [...event.dataTransfer.files].find(f => /\.(pdf|docx|txt|md|markdown)$/i.test(f.name))
             ?? event.dataTransfer.files[0];
         if (!file) return;
         const transfer = new DataTransfer();

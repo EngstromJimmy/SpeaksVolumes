@@ -26,11 +26,11 @@ public class ExtractedPdfTests
     }
 
     [Theory]
-    [InlineData("english", ReaderLanguage.English)]
-    [InlineData("swedish", ReaderLanguage.Swedish)]
-    public void Language_is_detected(string name, ReaderLanguage expected)
+    [InlineData("english", "en")]
+    [InlineData("swedish", "sv")]
+    public void Language_is_detected(string name, string expected)
     {
-        Assert.Equal(expected, ReaderDocument.FromPages(LoadLines(name)).DetectedLanguage);
+        Assert.Equal(expected, ReaderDocument.FromPages(LoadLines(name)).DetectedLanguage.Code);
     }
 
     [Fact]

@@ -6,7 +6,7 @@ public enum PlaybackState
     /// <summary>Not reading. Play starts at <see cref="ReadingSession.SentenceIndex"/>.</summary>
     Idle,
 
-    /// <summary>The voice model for the current language is being downloaded.</summary>
+    /// <summary>The model of the current voice is being downloaded.</summary>
     LoadingVoice,
 
     /// <summary>The current sentence is being synthesized or loaded into the player.</summary>
@@ -35,17 +35,17 @@ public interface ISpeechClip : IAsyncDisposable
     string Url { get; }
 }
 
-/// <summary>Turns text into speech clips with the fixed voice of a language.</summary>
+/// <summary>Turns text into speech clips with a chosen voice.</summary>
 public interface ISpeechSynthesizer
 {
     /// <summary>
-    /// Makes sure the voice of <paramref name="language"/> is available, downloading it on first use.
+    /// Makes sure <paramref name="voice"/> is available, downloading it on first use.
     /// Cancelling stops waiting; it does not have to stop a download that is already running.
     /// </summary>
-    Task EnsureVoiceAsync(ReaderLanguage language, IProgress<VoiceDownloadProgress>? progress, CancellationToken cancellationToken);
+    Task EnsureVoiceAsync(ReaderVoice voice, IProgress<VoiceDownloadProgress>? progress, CancellationToken cancellationToken);
 
-    /// <summary>Synthesizes <paramref name="text"/> with the voice of <paramref name="language"/>.</summary>
-    Task<ISpeechClip> SynthesizeAsync(string text, ReaderLanguage language, CancellationToken cancellationToken);
+    /// <summary>Synthesizes <paramref name="text"/> with <paramref name="voice"/>.</summary>
+    Task<ISpeechClip> SynthesizeAsync(string text, ReaderVoice voice, CancellationToken cancellationToken);
 }
 
 /// <summary>Plays one clip at a time and reports its position.</summary>

@@ -1,0 +1,14 @@
+- UI lives in src/Reader/Pages/Home.razor, Components/ReadingView.razor and ParagraphView.razor, and wwwroot/css/app.css (keep the Blazor template rules at the end). Scroll, drag and focus behaviour is in wwwroot/js/readerPage.js.
+- Browser tests depend on every data-testid and data-* attribute, the classes current-sentence and current-word, the control element types, the button text "Pause"/"Resume" and the "No readable text in this PDF/file" texts. Never rename or move any of them.
+- Keep the InputFile outside @if blocks in the drop zone. The JS drop handler holds a reference to that one input element.
+- The drag-over look can only be styled through the "dragging" class that readerPage.js already sets. A different drag state needs JS changes.
+- The header is a CSS grid with named areas, and its DOM order is the Tab order. Place items with grid areas. Never use flex order or wrapping: they put cards in the wrong rows at 768 px.
+- If a control the tests use ends up inside a closed <details> or panel, say so at the top of the handover so the Tester knows to open it first.
+- Do not size the reading column with ch alone. Sitka Text renders here, and 66ch gave about 85 real characters per line. 54ch gives a median of 70. Measure real line lengths in the browser.
+- Headless Edge cannot reach localhost on this host. Publish the app and serve it through Playwright page.route on https://reader.test (it must be https).
+- Python is not installed. Write check scripts in Node, keep them in C:\Temp\reader-pw, and run them under `timeout`. A browser left open hangs the shell for the full 10 minutes.
+- Check every state at 320, 768 and 1280 px in light and dark. Look for horizontal overflow, 4.5:1 contrast, no layout shift from the word highlight, and the Tab order.
+- At 320 px a flex item with flex-basis 0 can shrink to one letter. Give text a real basis and allow nowrap only on wider screens.
+- Buttons that stay on screen across a state change fade over 0.15 s. Wait before taking a screenshot, or a half-faded colour looks like a bug.
+- Writing app.css sometimes fails with "UNKNOWN: unknown error" (a short file lock). Retrying works.
+- Each fresh Playwright context downloads the voice model again (about 60 MB per voice). Budget time for it, test the download state on purpose, or check paste and layout states, which need no voice.

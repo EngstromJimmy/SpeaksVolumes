@@ -45,13 +45,30 @@ async function pinOrtWasmPaths() {
 
 const storageDirectory = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('piper', { create: true });
 
-async function voiceFileUrls(voiceId) {
-    const { HF_BASE, PATH_MAP } = await piper();
-    const path = PATH_MAP[voiceId];
-    if (!path) {
+// 4. piper-tts-web 1.0.5 only knows the voices in its PATH_MAP (no sv_SE-lisa-medium, for one), and
+//    its session looks the model up there. Reader offers every voice in rhasspy/piper-voices, so the
+//    path is built from the voice id the way that repo lays files out, and added to this module
+//    instance's PATH_MAP before piper uses it. Files come from rhasspy/piper-voices, the source of
+//    Reader's voice list: piper's HF_BASE mirror lacks newer voices. piper finds them anyway, because
+//    it reads cached files by file name only.
+const voicesBase = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
+const voiceIdPattern = /^(([a-z]{2,3})_[A-Za-z]{2})-([^-/]+)-(x_low|low|medium|high)$/;
+
+async function voicePath(voiceId) {
+    const match = voiceIdPattern.exec(voiceId);
+    if (!match) {
         throw new Error(`Unknown Piper voice: ${voiceId}`);
     }
-    return [`${HF_BASE}/${path}`, `${HF_BASE}/${path}.json`];
+
+    const [, code, family, name, quality] = match;
+    const { PATH_MAP } = await piper();
+    PATH_MAP[voiceId] ??= `${family}/${code}/${name}/${quality}/${voiceId}.onnx`;
+    return PATH_MAP[voiceId];
+}
+
+async function voiceFileUrls(voiceId) {
+    const path = await voicePath(voiceId);
+    return [`${voicesBase}/${path}`, `${voicesBase}/${path}.json`];
 }
 
 async function fileSize(directory, name) {
@@ -110,18 +127,21 @@ export async function predict(options, ...rest) {
     return (await piper()).predict(options, ...rest);
 }
 
+// piper's own stored() lists only voices in its PATH_MAP, so the cached files are listed here.
 export async function stored() {
     const directory = await storageDirectory();
-    const voices = await (await piper()).stored();
     const complete = [];
-    for (const voiceId of voices) {
-        if (await fileSize(directory, `${voiceId}.onnx`) > 0 && await fileSize(directory, `${voiceId}.onnx.json`) > 0) {
-            complete.push(voiceId);
+    for await (const name of directory.keys()) {
+        if (name.endsWith('.onnx') && await fileSize(directory, name) > 0 && await fileSize(directory, `${name}.json`) > 0) {
+            complete.push(name.slice(0, -'.onnx'.length));
         }
     }
     return complete;
 }
 
-export async function remove(...args) { return (await piper()).remove(...args); }
+export async function remove(voiceId) {
+    await voicePath(voiceId);
+    return (await piper()).remove(voiceId);
+}
 export async function flush(...args) { return (await piper()).flush(...args); }
 export async function voices(...args) { return (await piper()).voices(...args); }

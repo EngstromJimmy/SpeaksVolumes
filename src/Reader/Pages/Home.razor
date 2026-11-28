@@ -11,6 +11,14 @@
 
 <PageTitle>@(_fileName is not null && HasText ? $"{_fileName} – Reader" : "Reader")</PageTitle>
 
+@{
+    RenderFragment<string> PasteFields = label => @<text>
+        <label for="paste-text" class="paste-label">@label</label>
+        <textarea id="paste-text" data-testid="paste-text" rows="5" spellcheck="false" @bind="_pasteText" @bind:event="oninput"></textarea>
+        <button type="button" data-testid="paste-read" disabled="@string.IsNullOrWhiteSpace(_pasteText)" @onclick="ReadPastedTextAsync">Read text</button>
+    </text>;
+}
+
 <header class="app-header @(Compact ? "is-compact" : "is-empty")">
     <div class="brand">
         <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H10a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z" /><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H14a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z" /></svg>
@@ -20,7 +28,7 @@
         @if (!Compact)
         {
             <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M12 17v-6" /><path d="m9.5 13.5 2.5-2.5 2.5 2.5" /></svg>
-            <p class="drop-title">Drop a PDF here</p>
+            <p class="drop-title">Drop a PDF, Word, text or Markdown file here</p>
             <p class="drop-or">or</p>
         }
         else if (_fileName is not null)
@@ -31,13 +39,46 @@
             </p>
         }
         <label class="file-button">
-            @(Compact ? "Open another PDF" : "Choose a PDF")
-            <InputFile @ref="_fileInput" OnChange="OpenAsync" accept=".pdf,application/pdf" class="visually-hidden" data-testid="file-input" />
+            @(Compact ? "Open another file" : "Choose a file")
+            <InputFile @ref="_fileInput" OnChange="OpenAsync" accept="@AcceptedFiles" class="visually-hidden" data-testid="file-input" />
         </label>
         @if (!Compact)
         {
-            <p class="drop-note">English or Swedish text. The file stays on your computer.</p>
+            <p class="drop-note">Word files must be .docx. The file stays on your computer.</p>
         }
+    </div>
+    @if (!Compact)
+    {
+        <section class="paste paste-card" aria-label="Paste text">
+            @PasteFields("Or paste text")
+            <p class="drop-note">The text stays on your computer.</p>
+        </section>
+    }
+    else
+    {
+        @* Keyed by document, so the box closes again once the pasted text (or any new file) is open. *@
+        <details class="paste paste-toggle" @key="Session.Document">
+            <summary title="Paste text">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="M9.5 10h5M9.5 14h5" /></svg>
+                <span class="button-label">Paste text</span>
+            </summary>
+            <div class="paste-panel">
+                @PasteFields("Paste the text to read")
+            </div>
+        </details>
+    }
+    <div class="theme">
+        <label class="bionic-toggle" title="Bold the start of each word">
+            <input type="checkbox" data-testid="bionic" checked="@_bionic" @onchange="OnBionicChangedAsync" />
+            Bionic
+        </label>
+        <label for="theme">Theme</label>
+        <select id="theme" data-testid="theme" @onchange="OnThemeChangedAsync">
+            @foreach (var (value, label) in Themes)
+            {
+                <option value="@value" selected="@(value == _theme)">@label</option>
+            }
+        </select>
     </div>
 </header>
 
@@ -47,7 +88,7 @@
                 aria-label="Previous sentence" title="Previous sentence">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 5v14" /><path class="fill" d="M18 5.5v13L9 12z" /></svg>
         </button>
-        <button type="button" class="primary" data-testid="play" disabled="@(!HasText || Session.State is not (PlaybackState.Idle or PlaybackState.Paused))" @onclick="Session.PlayAsync">
+        <button type="button" class="primary" data-testid="play" disabled="@(!HasText || !Session.CanPlay)" @onclick="Session.PlayAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M8 5v14l11-7z" /></svg>
             <span class="button-label">Play</span>
         </button>
@@ -81,12 +122,24 @@
     </div>
 
     <div class="language" role="group" aria-label="Reading language">
-        <div class="segmented">
-            <button type="button" data-testid="language-en" aria-pressed="@Pressed(ReaderLanguage.English)" disabled="@(!HasText)"
-                    @onclick="() => Session.SetLanguageAsync(ReaderLanguage.English)">English</button>
-            <button type="button" data-testid="language-sv" aria-pressed="@Pressed(ReaderLanguage.Swedish)" disabled="@(!HasText)"
-                    @onclick="() => Session.SetLanguageAsync(ReaderLanguage.Swedish)">Swedish</button>
-        </div>
+        <span class="language-picker">
+            <label for="language">Language</label>
+            <select id="language" data-testid="language" disabled="@(!HasText)" @onchange="OnLanguageChangedAsync">
+                @foreach (var language in VoiceCatalog.Languages)
+                {
+                    <option value="@language.Code" selected="@(language == Session.Language)">@language.EnglishName</option>
+                }
+            </select>
+        </span>
+        <span class="voice">
+            <label for="voice">Voice</label>
+            <select id="voice" data-testid="voice" disabled="@(!HasText)" @onchange="OnVoiceChangedAsync">
+                @foreach (var voice in VoiceCatalog.For(Session.Language))
+                {
+                    <option value="@voice.Id" selected="@(voice == Session.Voice)">@voice.DisplayName</option>
+                }
+            </select>
+        </span>
         @if (HasText)
         {
             <span class="detected">Detected: <span data-testid="detected-language">@Session.Document.DetectedLanguage</span></span>
@@ -95,12 +148,12 @@
 
     <p class="status" role="status" data-testid="status"
        data-state="@StateName" data-sentence-index="@Session.HighlightedSentenceIndex" data-word-index="@Session.HighlightedWordIndex"
-       data-current-time="@Format(Session.CurrentTime)" data-rate="@Format(Session.Rate)">@StatusText</p>
+       data-current-time="@Format(Session.CurrentTime)" data-rate="@Format(Session.Rate)" data-voice="@Session.Voice.Id">@StatusText</p>
 
     @if (Session.State == PlaybackState.LoadingVoice)
     {
         <div class="download">
-            <label for="download-progress">Downloading the @(Session.Language == ReaderLanguage.Swedish ? "Swedish" : "English") voice</label>
+            <label for="download-progress">Downloading the @Session.Voice.DisplayName voice</label>
             @if (Session.DownloadProgress is { Total: > 0 } progress)
             {
                 <progress id="download-progress" data-testid="download-progress" max="100" value="@Format(Math.Round(progress.Fraction * 100))"></progress>
@@ -111,7 +164,7 @@
                 <progress id="download-progress" data-testid="download-progress"></progress>
                 <span class="download-text">Starting…</span>
             }
-            <p class="download-note">This happens once per language and needs an internet connection.</p>
+            <p class="download-note">This happens once per voice and needs an internet connection.</p>
         </div>
     }
 </section>
@@ -120,7 +173,7 @@
     @if (_pdfError is not null)
     {
         <div class="message error" data-testid="error-message">
-            <p><strong>Could not open @(_fileName ?? "the file").</strong> @_pdfError Try another PDF.</p>
+            <p><strong>Could not open @(_fileName ?? "the file").</strong> @_pdfError Try another file.</p>
         </div>
     }
     else if (Session.ErrorMessage is not null)
@@ -138,28 +191,38 @@
         @* The status in the control bar announces this; the card is only visual. *@
         <div class="state-card" aria-hidden="true">
             <span class="spinner"></span>
-            <p class="state-title">Reading the PDF…</p>
+            <p class="state-title">Reading the file…</p>
         </div>
     }
     <div aria-live="polite">
         @if (_documentLoaded && Session.Document.IsEmpty)
         {
             <div class="state-card">
-                <p class="state-title" data-testid="no-text-message">No readable text in this PDF</p>
-                <p class="state-text">It may be a scanned document. Reader can read the text in a PDF, but not pictures of text.</p>
+                @if (_sourceIsPdf)
+                {
+                    <p class="state-title" data-testid="no-text-message">No readable text in this PDF</p>
+                    <p class="state-text">It may be a scanned document. Reader can read the text in a PDF, but not pictures of text.</p>
+                }
+                else
+                {
+                    <p class="state-title" data-testid="no-text-message">No readable text in this file</p>
+                }
             </div>
         }
     </div>
     @if (HasText)
     {
-        <ReadingView Document="Session.Document" Language="Session.Language"
+        <ReadingView Document="Session.Document" Language="Session.Language" Bionic="_bionic"
                      CurrentSentenceIndex="Session.HighlightedSentenceIndex" CurrentWordIndex="Session.HighlightedWordIndex"
                      OnSentenceClick="Session.StartFromAsync" />
     }
 </main>
 
 @code {
-    private const long MaxPdfSize = 200 * 1024 * 1024;
+    private const long MaxFileSize = 200 * 1024 * 1024;
+    private const string AcceptedFiles = ".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.txt,text/plain,.md,.markdown,text/markdown";
+    private const string UnsupportedFileMessage = "Reader opens PDF, Word (.docx), text and Markdown (.md) files.";
+    private const string PastedTextName = "Pasted text";
 
     private ElementReference _dropZone;
     private InputFile? _fileInput;
@@ -170,7 +233,16 @@
     private int _openCount;
     private string? _fileName;
     private string? _pdfError;
+    private bool _sourceIsPdf = true;
+    private string _pasteText = "";
     private (int Sentence, int Word) _followed = (-1, -1);
+
+    // "system" follows the computer; the inline script in index.html applies a saved choice before first paint.
+    private static readonly (string Value, string Label)[] Themes = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
+    private string _theme = "system";
+
+    // Bionic text: the start of each word in bold. The browser remembers the choice, like the theme.
+    private bool _bionic;
 
     private bool HasText => _documentLoaded && !Session.Document.IsEmpty;
 
@@ -186,7 +258,7 @@
         _ => "idle",
     };
 
-    private string StatusText => _extracting ? "Reading the PDF…" : Session.State switch
+    private string StatusText => _extracting ? "Reading the file…" : Session.State switch
     {
         PlaybackState.LoadingVoice => "Downloading voice…",
         PlaybackState.Preparing => "Preparing…",
@@ -199,6 +271,20 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender)
+        {
+            try
+            {
+                _theme = await JS.InvokeAsync<string>("readerTheme.saved");
+                _bionic = await JS.InvokeAsync<bool>("readerBionic.saved");
+                StateHasChanged();
+            }
+            catch (JSException)
+            {
+                // The page keeps following the system theme, with plain text.
+            }
+        }
+
         try
         {
             if (firstRender)
@@ -223,14 +309,70 @@
         }
     }
 
-    private async Task OpenAsync(InputFileChangeEventArgs e)
+    private Task OpenAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+        Func<Task<ReaderDocument>>? read = extension switch
+        {
+            ".pdf" => async () =>
+            {
+                await using var stream = file.OpenReadStream(MaxFileSize);
+                var text = await PdfTextExtractor.ExtractAsync(stream);
+                return text.IsEmpty ? ReaderDocument.Empty : ReaderDocument.FromPages(text.Pages);
+            },
+            ".docx" => async () =>
+            {
+                using var memory = await ReadAllAsync(file);
+                return ReaderDocument.FromParagraphs(DocxTextReader.Read(memory));
+            },
+            ".txt" => async () =>
+            {
+                using var memory = await ReadAllAsync(file);
+                return ReaderDocument.FromParagraphs(PlainTextReader.Read(memory.GetBuffer().AsSpan(0, (int)memory.Length)));
+            },
+            ".md" or ".markdown" => async () =>
+            {
+                using var memory = await ReadAllAsync(file);
+                return ReaderDocument.FromParagraphs(MarkdownTextReader.Read(memory.GetBuffer().AsSpan(0, (int)memory.Length)));
+            },
+            _ => null,
+        };
+
+        return LoadAsync(file.Name, extension == ".pdf", read is null
+            ? () => throw new InvalidDataException(UnsupportedFileMessage)
+            : file.Size > MaxFileSize
+                ? () => throw new InvalidDataException($"The file is larger than {MaxFileSize / (1024 * 1024)} MB.")
+                : read);
+    }
+
+    private Task ReadPastedTextAsync()
+    {
+        var text = _pasteText;
+        return string.IsNullOrWhiteSpace(text)
+            ? Task.CompletedTask
+            : LoadAsync(PastedTextName, isPdf: false, () => Task.FromResult(ReaderDocument.FromParagraphs(PlainTextReader.Paragraphs(text))));
+    }
+
+    /// <summary>Copies a browser file into memory: its stream only reads asynchronously.</summary>
+    private static async Task<MemoryStream> ReadAllAsync(IBrowserFile file)
+    {
+        var memory = new MemoryStream();
+        await using var stream = file.OpenReadStream(MaxFileSize);
+        await stream.CopyToAsync(memory);
+        memory.Position = 0;
+        return memory;
+    }
+
+    private async Task LoadAsync(string name, bool isPdf, Func<Task<ReaderDocument>> read)
     {
         // Only the latest open may change the page or load its result; an older, slower one is dropped.
         var open = ++_openCount;
         _extracting = true;
         _documentLoaded = false;
         _pdfError = null;
-        _fileName = e.File.Name;
+        _fileName = name;
+        _sourceIsPdf = isPdf;
         await Session.LoadDocumentAsync(ReaderDocument.Empty);
         if (open != _openCount)
         {
@@ -243,16 +385,7 @@
         ReaderDocument? document = null;
         try
         {
-            if (e.File.Size > MaxPdfSize)
-            {
-                error = $"The file is larger than {MaxPdfSize / (1024 * 1024)} MB.";
-            }
-            else
-            {
-                await using var stream = e.File.OpenReadStream(MaxPdfSize);
-                var text = await PdfTextExtractor.ExtractAsync(stream);
-                document = text.IsEmpty ? ReaderDocument.Empty : ReaderDocument.FromPages(text.Pages);
-            }
+            document = await read();
         }
         catch (InvalidDataException ex)
         {
@@ -292,7 +425,40 @@
             ? Session.SetRateAsync(rate)
             : Task.CompletedTask;
 
-    private string Pressed(ReaderLanguage language) => HasText && Session.Language == language ? "true" : "false";
+    private Task OnVoiceChangedAsync(ChangeEventArgs e)
+        => VoiceCatalog.Find(e.Value?.ToString() ?? "") is { } voice && voice.Language == Session.Language
+            ? Session.SetVoiceAsync(voice)
+            : Task.CompletedTask;
+
+    private Task OnLanguageChangedAsync(ChangeEventArgs e)
+        => VoiceCatalog.FindLanguage(e.Value?.ToString() ?? "") is { } language
+            ? Session.SetLanguageAsync(language)
+            : Task.CompletedTask;
+
+    private async Task OnThemeChangedAsync(ChangeEventArgs e)
+    {
+        var theme = e.Value?.ToString();
+        _theme = Themes.Any(t => t.Value == theme) ? theme! : "system";
+        try
+        {
+            await JS.InvokeVoidAsync("readerTheme.set", _theme);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    private async Task OnBionicChangedAsync(ChangeEventArgs e)
+    {
+        _bionic = e.Value is true;
+        try
+        {
+            await JS.InvokeVoidAsync("readerBionic.set", _bionic);
+        }
+        catch (JSException)
+        {
+        }
+    }
 
     private static string Format(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 

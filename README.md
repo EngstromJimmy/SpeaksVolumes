@@ -1,23 +1,52 @@
 # Reader
 
-Reader opens a PDF, shows its text as a clean reading view and reads it aloud in English or
-Swedish. It highlights the current sentence exactly and the current word by estimate.
+Reader opens a document (PDF, Word or plain text) or pasted text, shows the text as a clean
+reading view and reads it aloud with a Piper voice. It is built for English and Swedish, and any
+other language Piper has a voice for can be chosen by hand. It highlights the current sentence
+exactly and the current word by estimate.
 
-It is a standalone Blazor WebAssembly app on .NET 11. Text is extracted in the browser by a
-vendored copy of PDF.js, and speech comes from Piper TTS through
-[Blazm.Piper](https://github.com/EngstromJimmy/Blazm.Piper). The PDF never leaves the browser,
-and the app can be hosted as static files.
+It is a standalone Blazor WebAssembly app on .NET 11. Files are read in the browser: PDFs by a
+vendored copy of PDF.js, Word, text and Markdown files by Reader's own code. Speech comes from Piper TTS
+through [Blazm.Piper](https://github.com/EngstromJimmy/Blazm.Piper). Nothing is uploaded: the file
+or pasted text never leaves the browser, and the app can be hosted as static files.
 
 ## What it does
 
-- **Open a PDF** with the file picker or by dropping it on the page. Files over 200 MB are refused.
-- **Reading view:** the extracted text, with hyphenated line breaks joined and repeated page
-  headers, footers and page numbers skipped on a best-effort basis.
-- **Language:** detected per document (English or Swedish), with an English/Swedish switch that
-  overrides it. Each language has one fixed voice: `en_US-ryan-medium` and `sv_SE-nst-medium`.
+- **Open a document** with the file picker or by dropping it on the page. Files over 200 MB are
+  refused.
+  - PDF (`.pdf`): the text layer.
+  - Word (`.docx`): body paragraphs and the text in tables. Headers, footers, footnotes, comments
+    and deleted tracked changes are skipped. Old binary `.doc` files are not supported.
+  - Plain text (`.txt`): UTF-8 or UTF-16 with a byte-order mark, UTF-8 without one, and
+    Latin-1 when the file is not valid UTF-8. A blank line ends a paragraph.
+  - Markdown (`.md`, `.markdown`): decoded like plain text, then read without the markup.
+    Headings, list items and table rows become paragraphs, and links and images keep their text.
+    Code blocks, front matter and HTML comments are skipped.
+  - Other file types show "Reader opens PDF, Word (.docx), text and Markdown (.md) files."
+- **Paste text:** paste into the text box and press **Read text**. The text opens in the reading
+  view; it does not start playing until Play is pressed. Once a document is open, the box is behind
+  a **Paste text** button.
+- **Reading view:** the text as paragraphs. In PDFs, text and Markdown files, hyphenated line breaks are
+  joined. For PDFs only, repeated page headers, footers and page numbers are skipped on a
+  best-effort basis.
+- **Language:** a Language list offers every language Piper has a voice for. English or Swedish
+  is detected per document; any other language is chosen by hand. Choosing a language downloads
+  nothing until Play or a voice choice.
+- **Voice:** a Voice list next to it offers every Piper voice of the current language, with its
+  region, quality and model size, for example "Ryan – US, medium (63 MB)".
+  - Defaults: Ryan (US) for English and NST for Swedish. Other languages start with their first
+    medium-quality voice.
+  - Choosing a voice stops playback and downloads that voice at once, with a progress bar, unless
+    the browser already has it. Play continues from the current sentence in the new voice.
+  - The choice is kept per language while the page is open, not between visits.
+- **Theme:** follows the system's light or dark setting. A Theme list (System, Light, Dark)
+  overrides it, and the browser remembers the choice.
+- **Bionic text:** a Bionic checkbox next to the theme sets the start of each word in bold, which
+  some readers find easier to follow. The browser remembers the choice. Numbers and words in
+  scripts without separate letters (Arabic, Chinese and others) stay plain.
 - **Controls:**
   - Play, Pause/Resume and Stop.
-  - Speed from 0.5× to 2× in steps of 0.25. A change applies to the sentence that is playing.
+  - Speed from 0.5× to 3× in steps of 0.25. A change applies to the sentence that is playing.
   - Previous and Next sentence.
   - Click a sentence to start reading from there.
 - **Highlighting:** the current sentence is highlighted, and the current word is estimated from
@@ -58,10 +87,16 @@ dotnet publish src/Reader -c Release
 ## First use
 
 - The Piper JavaScript module and its ONNX runtime load from jsDelivr.
-- The first Play in a language downloads that voice model, about 60 MB, from Hugging Face. A
-  progress bar shows the download. The model is stored by the browser, so this happens once per
-  language and browser profile.
-- PDF.js is part of the app and loads when the first PDF is opened.
+- The first use of a voice downloads its model from Hugging Face (`rhasspy/piper-voices`). The
+  Voice list shows each model's size: about 20 to 140 MB, and 63 to 79 MB for medium-quality
+  voices. A progress bar shows the download. The model is stored by the browser, so this happens
+  once per voice and browser profile.
+- The voice list is a snapshot of Piper's list in `src/Reader.Core/Voices/piper-voices.json`.
+  Refresh it with `node tools/update-voices.mjs` (Node 18 or later).
+- Each voice used stays loaded in the browser's memory until the page is closed or reloaded,
+  so trying many voices in one visit uses a lot of memory.
+- PDF.js is part of the app and loads when the first PDF is opened. Word and text files need no
+  download.
 
 ## Tests
 
@@ -70,23 +105,29 @@ dotnet test Reader.slnx
 ```
 
 - `tests/Reader.Core.Tests` (xUnit): text clean-up, sentence splitting, language detection,
-  word-timing estimates, extraction fixtures and the playback session.
+  word-timing estimates, extraction fixtures, the Word, text-file and Markdown readers, Bionic text and the playback
+  session.
 - `tests/Reader.BrowserTests` (xUnit + Playwright): drives Edge through the published app. These
   tests are skipped unless the environment variable `READER_BROWSER_TESTS=1` is set. They need
-  Edge and download both voice models (about 100 MB together).
-- Test PDFs (`english.pdf`, `swedish.pdf`, `image-only.pdf`), their expected text and the
-  generator scripts are in `tests/assets`. Regenerate them with
-  `node tests/assets/src/generate.mjs` and `node tests/assets/src/extract-lines.mjs`.
+  Edge, and the first run downloads several hundred MB of voice models into a browser profile.
+  Later runs reuse that profile, but some tests start from an empty browser and download their
+  voices again on every run.
+- Test files are in `tests/assets`: PDFs (`english.pdf`, `swedish.pdf`, `image-only.pdf`) with
+  their expected text (`english.txt`, `swedish.txt`), Word files (`english.docx`,
+  `swedish.docx`) and the generator scripts in `tests/assets/src`. Regenerate them with
+  `node tests/assets/src/generate.mjs`, `node tests/assets/src/extract-lines.mjs` and
+  `node tests/assets/src/generate-docx.mjs` (Node 22 or later for the last one).
 
 ## Solution layout
 
 | Path | Contents |
 |---|---|
 | `src/Reader` | The Blazor WebAssembly app: page, components, JS interop (PDF.js, audio, Piper module) |
-| `src/Reader.Core` | Pure logic: text clean-up, sentence splitter, language detector, word timing, document model, playback session |
+| `src/Reader.Core` | Pure logic: Word, text-file and Markdown readers, Bionic text, text clean-up, sentence splitter, language detector, word timing, document model, playback session |
 | `tests/Reader.Core.Tests` | Unit tests for `Reader.Core` |
 | `tests/Reader.BrowserTests` | Opt-in Edge tests with Playwright |
-| `tests/assets` | Test PDFs, expected text and generators |
+| `tests/assets` | Test PDFs and Word files, expected text and generators |
+| `tools/` | `update-voices.mjs`, which refreshes the voice list snapshot |
 | `docs/` | Design notes (below) |
 | `external/Blazm.Piper` | Git submodule, not edited |
 
@@ -98,10 +139,24 @@ dotnet test Reader.slnx
 
 ## Known limits
 
-- No OCR. A scanned PDF with no text layer shows "No readable text in this PDF".
-- Multi-column layouts are not handled; text on the same line is joined left to right.
+- No OCR. A scanned PDF with no text layer shows "No readable text in this PDF". A Word or text
+  file with no text shows "No readable text in this file".
+- Only `.pdf`, `.docx`, `.txt` and `.md` files open. Old `.doc` files, RTF, ODT and others do not.
+- Markdown is read by a small reader of Reader's own, not a full parser. It covers the common
+  syntax; unusual markup can be left in the text, and code blocks are never read.
+- Word: only the main body and tables are read. Text in headers, footers, footnotes and comments
+  is skipped, and images are ignored.
+- Page-number and header/footer clean-up runs for PDFs only. Repeated lines in Word, text or
+  pasted text are read as they are.
+- Multi-column PDF layouts are not handled; text on the same line is joined left to right.
 - The word highlight is an estimate. Piper gives no word timings.
-- Nothing is remembered between visits: not the document, not the reading position.
+- Only the theme and the Bionic choice are remembered between visits: not the document, the
+  reading position or the voice.
+- Automatic language detection knows only English and Swedish. Sentence splitting and the word
+  highlight are tuned for those two languages.
+- Most voices have not been heard. Besides English and Swedish voices, only a Portuguese voice
+  was tried. Languages in other scripts (Chinese, Japanese, Arabic and others) are untested and
+  may read poorly.
 - Not usable offline on first use, because the voice and the Piper module are downloaded.
 - Sentences are selected with the mouse. With the keyboard, use Previous/Next and then Play.
 
@@ -109,7 +164,7 @@ dotnet test Reader.slnx
 
 These need a human ear and eye and have not been verified:
 
-- Audio quality of both voices.
+- Audio quality of the voices.
 - How well the word highlight keeps up with the speech.
 - Dark-mode colours.
 - Drag and drop of a file from the operating system (the browser tests simulate the drop).

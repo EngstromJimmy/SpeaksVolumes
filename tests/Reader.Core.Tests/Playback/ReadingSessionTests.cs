@@ -42,7 +42,7 @@ public class ReadingSessionTests
 
         await _session.PlayAsync();
 
-        Assert.Equal([ReaderLanguage.English], _synthesizer.VoiceRequests);
+        Assert.Equal([VoiceCatalog.Default(ReaderLanguage.English)], _synthesizer.VoiceRequests);
         Assert.Contains(new VoiceDownloadProgress(50, 100), progress);
         Assert.Equal(PlaybackState.Playing, _session.State);
         Assert.Equal(0, _session.SentenceIndex);
@@ -268,7 +268,8 @@ public class ReadingSessionTests
 
     [Theory]
     [InlineData(0.1, 0.5)]
-    [InlineData(5, 2.0)]
+    [InlineData(5, 3.0)]
+    [InlineData(2.6, 2.5)]
     [InlineData(0.75, 0.75)]
     public async Task Speed_is_clamped(double requested, double expected)
     {
@@ -349,7 +350,7 @@ public class ReadingSessionTests
 
         await _session.PlayAsync();
 
-        Assert.Equal([ReaderLanguage.English, ReaderLanguage.Swedish], _synthesizer.VoiceRequests);
+        Assert.Equal([ReaderLanguage.English, ReaderLanguage.Swedish], _synthesizer.VoiceRequests.Select(v => v.Language));
         Assert.Equal(ReaderLanguage.Swedish, _synthesizer.Clips.Last(c => c.Text == SentenceText(1)).Language);
         Assert.Equal(1, _session.SentenceIndex);
     }
@@ -370,6 +371,264 @@ public class ReadingSessionTests
 
         await _session.LoadDocumentAsync(EnglishDocument());
         Assert.Equal(ReaderLanguage.English, _session.Language);
+    }
+
+    private static ReaderVoice SecondEnglishVoice => VoiceCatalog.For(ReaderLanguage.English)[1];
+
+    private static ReaderDocument SwedishDocument()
+        => ReaderDocument.FromPages([["Det här är en svensk text. Den har två meningar."]]);
+
+    [Fact]
+    public void Catalog_defaults_are_ryan_and_nst_and_every_voice_is_findable()
+    {
+        Assert.Equal("en_US-ryan-medium", VoiceCatalog.Default(ReaderLanguage.English).Id);
+        Assert.Equal("sv_SE-nst-medium", VoiceCatalog.Default(ReaderLanguage.Swedish).Id);
+        foreach (var language in VoiceCatalog.Languages)
+        {
+            Assert.All(VoiceCatalog.For(language), v => Assert.Equal(language, v.Language));
+            Assert.All(VoiceCatalog.For(language), v => Assert.Same(v, VoiceCatalog.Find(v.Id)));
+        }
+
+        Assert.Null(VoiceCatalog.Find("xx_XX-nobody-medium"));
+        Assert.True(VoiceCatalog.For(ReaderLanguage.English).Count > 1);
+    }
+
+    [Fact]
+    public void Catalog_holds_every_snapshot_voice_and_language()
+    {
+        var voices = VoiceCatalog.Languages.SelectMany(VoiceCatalog.For).ToArray();
+        Assert.True(voices.Length >= 150, $"Only {voices.Length} voices.");
+        Assert.True(VoiceCatalog.Languages.Count >= 40, $"Only {VoiceCatalog.Languages.Count} languages.");
+        Assert.Equal(voices.Length, voices.Select(v => v.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(VoiceCatalog.Languages.Count, VoiceCatalog.Languages.Select(l => l.Code).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(VoiceCatalog.Languages.OrderBy(l => l.EnglishName, StringComparer.Ordinal), VoiceCatalog.Languages);
+        Assert.Contains(VoiceCatalog.For(ReaderLanguage.Swedish), v => v.Id == "sv_SE-lisa-medium");
+    }
+
+    [Fact]
+    public void Catalog_reuses_the_english_and_swedish_instances_and_english_covers_us_and_gb()
+    {
+        Assert.Same(ReaderLanguage.English, VoiceCatalog.FindLanguage("en"));
+        Assert.Same(ReaderLanguage.Swedish, VoiceCatalog.FindLanguage("sv"));
+        Assert.Equal("German", VoiceCatalog.FindLanguage("de")?.EnglishName);
+        Assert.Null(VoiceCatalog.FindLanguage("xx"));
+        var english = VoiceCatalog.For(ReaderLanguage.English);
+        Assert.Contains(english, v => v.Id.StartsWith("en_US-", StringComparison.Ordinal));
+        Assert.Contains(english, v => v.Id.StartsWith("en_GB-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Display_names_are_unique_within_a_language_and_name_the_country_quality_and_size()
+    {
+        foreach (var language in VoiceCatalog.Languages)
+        {
+            var names = VoiceCatalog.For(language).Select(v => v.DisplayName).ToArray();
+            Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
+        }
+
+        Assert.Equal("Ryan – US, medium (63 MB)", VoiceCatalog.Find("en_US-ryan-medium")?.DisplayName);
+        Assert.Equal("Hfc female – US, medium (63 MB)", VoiceCatalog.Find("en_US-hfc_female-medium")?.DisplayName);
+        Assert.Equal("Eva k – DE, x-low (21 MB)", VoiceCatalog.Find("de_DE-eva_k-x_low")?.DisplayName);
+    }
+
+    [Fact]
+    public void Voices_are_ordered_by_country_then_name_then_quality()
+    {
+        var english = VoiceCatalog.For(ReaderLanguage.English).Select(v => v.Id).ToArray();
+        Assert.True(Array.FindLastIndex(english, id => id.StartsWith("en_GB-", StringComparison.Ordinal))
+                    < Array.FindIndex(english, id => id.StartsWith("en_US-", StringComparison.Ordinal)));
+        var ryan = english.Where(id => id.StartsWith("en_US-ryan-", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(["en_US-ryan-low", "en_US-ryan-medium", "en_US-ryan-high"], ryan);
+    }
+
+    [Fact]
+    public void Other_languages_default_to_their_first_medium_voice_or_else_their_first_voice()
+    {
+        foreach (var language in VoiceCatalog.Languages.Where(l => l != ReaderLanguage.English && l != ReaderLanguage.Swedish))
+        {
+            var voices = VoiceCatalog.For(language);
+            var expected = voices.FirstOrDefault(v => v.Id.EndsWith("-medium", StringComparison.Ordinal)) ?? voices[0];
+            Assert.Same(expected, VoiceCatalog.Default(language));
+        }
+
+        Assert.Equal("de_DE-kerstin-medium", VoiceCatalog.Default(VoiceCatalog.FindLanguage("de")!).Id);
+    }
+
+    [Fact]
+    public async Task A_language_other_than_english_and_swedish_reads_with_its_default_voice()
+    {
+        await _session.LoadDocumentAsync(EnglishDocument());
+        var german = VoiceCatalog.FindLanguage("de")!;
+
+        await _session.SetLanguageAsync(german);
+
+        Assert.Equal(german, _session.Language);
+        Assert.Equal(VoiceCatalog.Default(german), _session.Voice);
+        await Assert.ThrowsAsync<ArgumentException>(() => _session.SetVoiceAsync(VoiceCatalog.Default(ReaderLanguage.English)));
+    }
+
+    [Fact]
+    public async Task The_rate_goes_up_to_three()
+    {
+        await _session.SetRateAsync(5);
+        Assert.Equal(3.0, _session.Rate);
+        Assert.Equal(3.0, ReadingSession.MaxRate);
+    }
+
+    [Fact]
+    public async Task New_session_reads_with_the_default_voice_of_the_detected_language()
+    {
+        await LoadAsync(SwedishDocument());
+
+        Assert.Equal(VoiceCatalog.Default(ReaderLanguage.Swedish), _session.Voice);
+    }
+
+    [Fact]
+    public async Task Voice_change_while_playing_stops_keeps_the_sentence_and_plays_in_the_new_voice()
+    {
+        await LoadAsync();
+        await _session.PlayAsync();
+        _player.RaiseEnded();
+
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Equal(SecondEnglishVoice, _session.Voice);
+        Assert.Equal(1, _session.SentenceIndex);
+        Assert.Equal(1, _session.HighlightedSentenceIndex);
+        Assert.Equal("stop", _player.Calls[^1]);
+        Assert.False(_player.IsPlaying);
+        await Eventually(() => _synthesizer.Clips.All(c => c.Disposed));
+
+        await _session.PlayAsync();
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(1, _session.SentenceIndex);
+        Assert.Equal(SecondEnglishVoice, _synthesizer.Clip(SentenceText(1)).Voice);
+        Assert.Equal(UrlOf(1), _player.LoadedUrl);
+        Assert.All(_synthesizer.Clips.Where(c => !c.Disposed), c => Assert.Equal(SecondEnglishVoice, c.Voice));
+    }
+
+    [Fact]
+    public async Task Voice_change_while_idle_without_a_position_keeps_no_highlight()
+    {
+        await LoadAsync();
+        var changes = 0;
+        _session.Changed += () => changes++;
+
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Equal(-1, _session.HighlightedSentenceIndex);
+        Assert.Equal(0, _session.SentenceIndex);
+        Assert.Equal(SecondEnglishVoice, _session.Voice);
+        Assert.True(changes > 0);
+    }
+
+    [Fact]
+    public async Task Voice_change_clears_the_error_message()
+    {
+        await LoadAsync();
+        _synthesizer.VoiceFailure = new InvalidOperationException("offline");
+        await _session.PlayAsync();
+        Assert.NotNull(_session.ErrorMessage);
+        _synthesizer.VoiceFailure = null;
+        _synthesizer.GateVoices = true;
+
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        Assert.Null(_session.ErrorMessage);
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+        Assert.Null(_session.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Same_voice_is_a_no_op()
+    {
+        await LoadAsync();
+        await _session.PlayAsync();
+        var calls = _player.Calls.Count;
+        var changes = 0;
+        _session.Changed += () => changes++;
+
+        await _session.SetVoiceAsync(VoiceCatalog.Default(ReaderLanguage.English));
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(calls, _player.Calls.Count);
+        Assert.Equal(0, changes);
+        Assert.True(_player.IsPlaying);
+    }
+
+    [Fact]
+    public async Task Voice_of_another_language_is_rejected_and_changes_nothing()
+    {
+        await LoadAsync();
+        await _session.PlayAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _session.SetVoiceAsync(VoiceCatalog.Default(ReaderLanguage.Swedish)));
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(VoiceCatalog.Default(ReaderLanguage.English), _session.Voice);
+        Assert.True(_player.IsPlaying);
+    }
+
+    [Fact]
+    public async Task Language_switch_restores_the_voice_chosen_for_that_language()
+    {
+        await LoadAsync();
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+
+        await _session.SetLanguageAsync(ReaderLanguage.Swedish);
+        Assert.Equal(VoiceCatalog.Default(ReaderLanguage.Swedish), _session.Voice);
+
+        await _session.SetLanguageAsync(ReaderLanguage.English);
+        Assert.Equal(SecondEnglishVoice, _session.Voice);
+
+        await _session.PlayAsync();
+        Assert.Equal(SecondEnglishVoice, _synthesizer.Clip(SentenceText(0)).Voice);
+    }
+
+    [Fact]
+    public async Task New_document_uses_the_voice_chosen_for_its_detected_language()
+    {
+        await LoadAsync();
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+
+        await _session.LoadDocumentAsync(SwedishDocument());
+        Assert.Equal(VoiceCatalog.Default(ReaderLanguage.Swedish), _session.Voice);
+
+        await _session.LoadDocumentAsync(EnglishDocument());
+        Assert.Equal(SecondEnglishVoice, _session.Voice);
+
+        await _session.PlayAsync();
+        Assert.Equal(SecondEnglishVoice, _synthesizer.Clip(SentenceText(0)).Voice);
+    }
+
+    [Fact]
+    public async Task A_voice_not_yet_downloaded_goes_through_LoadingVoice_once()
+    {
+        await LoadAsync();
+        await _session.PlayAsync();
+        var states = new List<PlaybackState>();
+        _session.Changed += () => states.Add(_session.State);
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+
+        Assert.Equal([PlaybackState.LoadingVoice, PlaybackState.Idle], states.Distinct());
+        states.Clear();
+        await _session.PlayAsync();
+
+        Assert.DoesNotContain(PlaybackState.LoadingVoice, states);
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal([VoiceCatalog.Default(ReaderLanguage.English), SecondEnglishVoice], _synthesizer.VoiceRequests);
+
+        // Back to a voice that is ready: no second download.
+        await _session.SetVoiceAsync(VoiceCatalog.Default(ReaderLanguage.English));
+        states.Clear();
+        await _session.PlayAsync();
+
+        Assert.DoesNotContain(PlaybackState.LoadingVoice, states);
+        Assert.Equal(2, _synthesizer.VoiceRequests.Count);
     }
 
     [Fact]
@@ -433,6 +692,368 @@ public class ReadingSessionTests
         Assert.Equal(0, _session.HighlightedSentenceIndex);
         Assert.Same(document, _session.Document);
         Assert.Equal(UrlOf(0), _player.LoadedUrl);
+        Assert.True(_player.IsPlaying);
+    }
+
+    private static ReaderVoice Ryan => VoiceCatalog.Default(ReaderLanguage.English);
+
+    [Fact]
+    public async Task Old_voice_download_finishing_after_a_voice_change_neither_plays_nor_marks_the_new_voice_ready()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var play = _session.PlayAsync();
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+        _synthesizer.CompleteVoice(Ryan);
+        await play;
+
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.Empty(_synthesizer.Requests);
+        Assert.DoesNotContain(_player.Calls, c => c.StartsWith("load", StringComparison.Ordinal) || c == "play");
+        Assert.Equal([Ryan, SecondEnglishVoice], _synthesizer.VoiceRequests);
+
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        await _session.PlayAsync();
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.All(_synthesizer.Clips, c => Assert.Equal(SecondEnglishVoice, c.Voice));
+    }
+
+    [Fact]
+    public async Task Old_voice_download_finishing_last_does_not_disturb_the_new_voice()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var first = _session.PlayAsync();
+
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+        await _session.PlayAsync();
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+        var calls = _player.Calls.Count;
+        _synthesizer.CompleteVoice(Ryan);
+        await first;
+        await Task.Delay(5);
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(calls, _player.Calls.Count);
+        Assert.Equal(UrlOf(0), _player.LoadedUrl);
+        Assert.All(_synthesizer.Clips, c => Assert.Equal(SecondEnglishVoice, c.Voice));
+    }
+
+    [Fact]
+    public async Task Old_voice_clip_finishing_after_a_voice_change_while_preparing_is_disposed_and_never_loaded()
+    {
+        _synthesizer.Manual = true;
+        await LoadAsync();
+        await _session.NextAsync();
+        await _session.NextAsync();
+        var first = _session.PlayAsync();
+        Assert.Equal(PlaybackState.Preparing, _session.State);
+
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+        var second = _session.PlayAsync();
+        var old = _synthesizer.Complete(SentenceText(2), Ryan);
+        await first;
+
+        await Eventually(() => old.Disposed);
+        Assert.DoesNotContain(_player.Calls, c => c.Contains(old.Url, StringComparison.Ordinal));
+        Assert.Equal(PlaybackState.Preparing, _session.State);
+
+        var current = _synthesizer.Complete(SentenceText(2), SecondEnglishVoice);
+        await second;
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(2, _session.SentenceIndex);
+        Assert.Equal(current.Url, _player.LoadedUrl);
+        Assert.False(current.Disposed);
+    }
+
+    [Fact]
+    public async Task Old_voice_clip_finishing_after_a_voice_change_while_paused_is_disposed_and_never_loaded()
+    {
+        _synthesizer.Manual = true;
+        await LoadAsync();
+        await _session.NextAsync();
+        await _session.NextAsync();
+        var first = _session.PlayAsync();
+        await _session.PauseAsync();
+        Assert.Equal(PlaybackState.Paused, _session.State);
+
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+        Assert.Equal((PlaybackState.Idle, 2), (_session.State, _session.HighlightedSentenceIndex));
+        var second = _session.PlayAsync();
+        var old = _synthesizer.Complete(SentenceText(2), Ryan);
+        await first;
+
+        await Eventually(() => old.Disposed);
+        Assert.DoesNotContain(_player.Calls, c => c.Contains(old.Url, StringComparison.Ordinal));
+
+        var current = _synthesizer.Complete(SentenceText(2), SecondEnglishVoice);
+        await second;
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(current.Url, _player.LoadedUrl);
+        Assert.True(_player.IsPlaying);
+    }
+
+    private static ReaderVoice ThirdEnglishVoice => VoiceCatalog.For(ReaderLanguage.English)[2];
+
+    [Fact]
+    public async Task Choosing_a_voice_downloads_it_at_once_then_returns_to_Idle_without_playing()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var player = _player.Calls.Count;
+
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.Equal(new VoiceDownloadProgress(50, 100), _session.DownloadProgress);
+        Assert.True(_session.CanPlay);
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Null(_session.ErrorMessage);
+        Assert.Null(_session.DownloadProgress);
+        Assert.Equal(-1, _session.HighlightedSentenceIndex);
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+        Assert.Empty(_synthesizer.Requests);
+        Assert.DoesNotContain(_player.Calls.Skip(player), c => c.StartsWith("load", StringComparison.Ordinal) || c == "play");
+
+        // The voice is ready now: Play does not download again.
+        await _session.PlayAsync();
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Switching_again_during_a_voice_download_follows_only_the_last_voice(bool firstFails, bool ignoreCancellation)
+    {
+        _synthesizer.GateVoices = true;
+        _synthesizer.IgnoreCancellation = ignoreCancellation;
+        await LoadAsync();
+
+        var toSecond = _session.SetVoiceAsync(SecondEnglishVoice);
+        var toThird = _session.SetVoiceAsync(ThirdEnglishVoice);
+        _synthesizer.ReportVoice(ThirdEnglishVoice, 10, 100);
+        if (firstFails)
+        {
+            _synthesizer.FailVoice(SecondEnglishVoice, new InvalidOperationException("offline"));
+        }
+        else
+        {
+            _synthesizer.CompleteVoice(SecondEnglishVoice);
+        }
+
+        await toSecond;
+        _synthesizer.ReportVoice(SecondEnglishVoice, 90, 100);
+
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.Equal(ThirdEnglishVoice, _session.Voice);
+        Assert.Equal(new VoiceDownloadProgress(10, 100), _session.DownloadProgress);
+        Assert.Null(_session.ErrorMessage);
+
+        _synthesizer.CompleteVoice(ThirdEnglishVoice);
+        await toThird;
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Null(_session.ErrorMessage);
+
+        // The abandoned voice was never marked ready: choosing it again asks for it again.
+        _synthesizer.GateVoices = false;
+        await _session.SetVoiceAsync(SecondEnglishVoice);
+        Assert.Equal([SecondEnglishVoice, ThirdEnglishVoice, SecondEnglishVoice], _synthesizer.VoiceRequests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_second_switch_during_a_download_only_switch_adds_no_highlight(bool lastFails)
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var toSecond = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        var toThird = _session.SetVoiceAsync(ThirdEnglishVoice);
+        await toSecond;
+        Assert.Equal(-1, _session.HighlightedSentenceIndex);
+        if (lastFails)
+        {
+            _synthesizer.FailVoice(ThirdEnglishVoice, new InvalidOperationException("offline"));
+        }
+        else
+        {
+            _synthesizer.CompleteVoice(ThirdEnglishVoice);
+        }
+
+        await toThird;
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Equal(lastFails, _session.ErrorMessage is not null);
+        Assert.Equal(-1, _session.HighlightedSentenceIndex);
+    }
+
+    [Fact]
+    public async Task A_language_change_during_a_download_only_switch_adds_no_highlight()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        await _session.SetLanguageAsync(ReaderLanguage.Swedish);
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Equal(-1, _session.HighlightedSentenceIndex);
+    }
+
+    [Fact]
+    public async Task Play_during_a_voice_download_starts_reading_once_the_voice_is_ready_without_a_second_download()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        await _session.NextAsync();
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+        Assert.True(_session.CanPlay);
+
+        await _session.PlayAsync();
+
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.False(_session.CanPlay);
+        Assert.Null(_session.ErrorMessage);
+        Assert.Equal(1, _synthesizer.RunningDownloads(SecondEnglishVoice));
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(1, _session.SentenceIndex);
+        Assert.Equal(SecondEnglishVoice, _synthesizer.Clip(SentenceText(1)).Voice);
+        Assert.Equal(UrlOf(1), _player.LoadedUrl);
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("language")]
+    public async Task Stop_or_a_language_change_during_a_voice_download_ends_it_and_ignores_late_progress(string command)
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+        await _session.PlayAsync();
+
+        await (command == "stop" ? _session.StopAsync() : _session.SetLanguageAsync(ReaderLanguage.Swedish));
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Null(_session.DownloadProgress);
+        _synthesizer.ReportVoice(SecondEnglishVoice, 90, 100);
+        Assert.Null(_session.DownloadProgress);
+
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Null(_session.ErrorMessage);
+        Assert.Null(_session.DownloadProgress);
+        Assert.Empty(_synthesizer.Requests);
+        Assert.DoesNotContain(_player.Calls, c => c.StartsWith("load", StringComparison.Ordinal) || c == "play");
+    }
+
+    [Fact]
+    public async Task A_failed_voice_download_after_a_switch_shows_a_message_keeps_the_voice_and_Play_retries()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        _synthesizer.FailVoice(SecondEnglishVoice, new InvalidOperationException("offline"));
+        await change;
+
+        Assert.Equal(PlaybackState.Idle, _session.State);
+        Assert.Equal(ReadingSession.VoiceDownloadFailedMessage, _session.ErrorMessage);
+        Assert.Equal(SecondEnglishVoice, _session.Voice);
+        Assert.Equal(-1, _session.HighlightedSentenceIndex);
+        Assert.Null(_session.DownloadProgress);
+
+        var play = _session.PlayAsync();
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.Null(_session.ErrorMessage);
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await play;
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal([SecondEnglishVoice, SecondEnglishVoice], _synthesizer.VoiceRequests);
+    }
+
+    [Fact]
+    public async Task Next_during_a_voice_download_moves_the_position_without_starting_or_downloading_again()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        // Each move returns at once; it neither waits for nor starts a download.
+        Assert.True(_session.NextAsync().IsCompleted);
+        Assert.True(_session.NextAsync().IsCompleted);
+
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.Equal(2, _session.HighlightedSentenceIndex);
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+
+        Assert.Equal((PlaybackState.Idle, 2), (_session.State, _session.HighlightedSentenceIndex));
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+        Assert.Empty(_synthesizer.Requests);
+    }
+
+    [Fact]
+    public async Task A_sentence_click_during_a_voice_download_reads_from_that_sentence_once_ready()
+    {
+        _synthesizer.GateVoices = true;
+        await LoadAsync();
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+
+        Assert.True(_session.StartFromAsync(3).IsCompleted);
+
+        Assert.Equal(PlaybackState.LoadingVoice, _session.State);
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+        _synthesizer.CompleteVoice(SecondEnglishVoice);
+        await change;
+
+        Assert.Equal((PlaybackState.Playing, 3), (_session.State, _session.SentenceIndex));
+        Assert.Equal(UrlOf(3), _player.LoadedUrl);
+        Assert.Equal([SecondEnglishVoice], _synthesizer.VoiceRequests);
+    }
+
+    [Fact]
+    public async Task Play_during_a_voice_change_plays_in_the_new_voice()
+    {
+        await LoadAsync();
+        await _session.StartFromAsync(2);
+        _player.Gated = true;
+
+        var change = _session.SetVoiceAsync(SecondEnglishVoice);
+        var play = _session.PlayAsync();
+        await _player.ReleaseAllAsync();
+        await Task.WhenAll(change, play);
+
+        Assert.Equal(PlaybackState.Playing, _session.State);
+        Assert.Equal(2, _session.SentenceIndex);
+        Assert.Equal(SecondEnglishVoice, _synthesizer.Clip(SentenceText(2)).Voice);
+        Assert.Equal(UrlOf(2), _player.LoadedUrl);
         Assert.True(_player.IsPlaying);
     }
 

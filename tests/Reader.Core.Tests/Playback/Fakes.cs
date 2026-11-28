@@ -2,13 +2,15 @@ using Reader.Core.Playback;
 
 namespace Reader.Core.Tests.Playback;
 
-internal sealed class FakeClip(string text, ReaderLanguage language) : ISpeechClip
+internal sealed class FakeClip(string text, ReaderVoice voice) : ISpeechClip
 {
     public string Text { get; } = text;
 
-    public ReaderLanguage Language { get; } = language;
+    public ReaderVoice Voice { get; } = voice;
 
-    public string Url { get; } = $"blob:{language}:{text}";
+    public ReaderLanguage Language => Voice.Language;
+
+    public string Url { get; } = $"blob:{voice.Id}:{text}";
 
     public bool Disposed { get; private set; }
 
@@ -21,39 +23,83 @@ internal sealed class FakeClip(string text, ReaderLanguage language) : ISpeechCl
 
 /// <summary>
 /// A synthesizer whose results complete immediately, or stay pending when <see cref="Manual"/> is set
-/// until the test calls <see cref="Complete"/>.
+/// until the test calls <see cref="Complete"/>. With <see cref="GateVoices"/> a voice download stays
+/// pending until <see cref="CompleteVoice"/> (a cancelled caller stops waiting; the download goes on).
 /// </summary>
 internal sealed class FakeSynthesizer : ISpeechSynthesizer
 {
-    private readonly List<(string Text, TaskCompletionSource<ISpeechClip> Source)> _pending = [];
+    private readonly List<(FakeClip Clip, TaskCompletionSource<ISpeechClip> Source)> _pending = [];
+    private readonly Dictionary<ReaderVoice, TaskCompletionSource> _downloads = [];
+    private readonly Dictionary<ReaderVoice, IProgress<VoiceDownloadProgress>> _progress = [];
 
     public bool Manual { get; set; }
 
+    public bool GateVoices { get; set; }
+
+    /// <summary>When set, a gated download keeps the caller waiting after cancellation (a synthesizer that ignores the token).</summary>
+    public bool IgnoreCancellation { get; set; }
+
     public Exception? VoiceFailure { get; set; }
 
-    public List<ReaderLanguage> VoiceRequests { get; } = [];
+    public List<ReaderVoice> VoiceRequests { get; } = [];
 
     public List<FakeClip> Clips { get; } = [];
 
     public List<string> Requests { get; } = [];
 
-    public Task EnsureVoiceAsync(ReaderLanguage language, IProgress<VoiceDownloadProgress>? progress, CancellationToken cancellationToken)
+    public int PendingSynthesisCount => _pending.Count;
+
+    public Task EnsureVoiceAsync(ReaderVoice voice, IProgress<VoiceDownloadProgress>? progress, CancellationToken cancellationToken)
     {
-        VoiceRequests.Add(language);
+        VoiceRequests.Add(voice);
         if (VoiceFailure is not null)
         {
             return Task.FromException(VoiceFailure);
         }
 
         progress?.Report(new VoiceDownloadProgress(50, 100));
-        progress?.Report(new VoiceDownloadProgress(100, 100));
-        return Task.CompletedTask;
+        if (!GateVoices)
+        {
+            progress?.Report(new VoiceDownloadProgress(100, 100));
+            return Task.CompletedTask;
+        }
+
+        if (progress is not null)
+        {
+            _progress[voice] = progress;
+        }
+
+        if (!_downloads.TryGetValue(voice, out var download))
+        {
+            download = new TaskCompletionSource();
+            _downloads[voice] = download;
+        }
+
+        return IgnoreCancellation ? download.Task : download.Task.WaitAsync(cancellationToken);
     }
 
-    public Task<ISpeechClip> SynthesizeAsync(string text, ReaderLanguage language, CancellationToken cancellationToken)
+    /// <summary>Downloads of a voice that are still running (not completed or failed).</summary>
+    public int RunningDownloads(ReaderVoice voice)
+        => _downloads.TryGetValue(voice, out var download) && !download.Task.IsCompleted ? 1 : 0;
+
+    /// <summary>Finishes the pending download of a voice.</summary>
+    public void CompleteVoice(ReaderVoice voice) => _downloads[voice].TrySetResult();
+
+    /// <summary>Fails the pending download of a voice; the next request for it starts a new download.</summary>
+    public void FailVoice(ReaderVoice voice, Exception failure)
+    {
+        var download = _downloads[voice];
+        _downloads.Remove(voice);
+        download.TrySetException(failure);
+    }
+
+    /// <summary>Reports progress to the listener of the last request for a voice, as a late download would.</summary>
+    public void ReportVoice(ReaderVoice voice, long loaded, long total) => _progress[voice].Report(new VoiceDownloadProgress(loaded, total));
+
+    public Task<ISpeechClip> SynthesizeAsync(string text, ReaderVoice voice, CancellationToken cancellationToken)
     {
         Requests.Add(text);
-        var clip = new FakeClip(text, language);
+        var clip = new FakeClip(text, voice);
         Clips.Add(clip);
         if (!Manual)
         {
@@ -61,16 +107,18 @@ internal sealed class FakeSynthesizer : ISpeechSynthesizer
         }
 
         var source = new TaskCompletionSource<ISpeechClip>();
-        _pending.Add((text, source));
+        _pending.Add((clip, source));
         return source.Task;
     }
 
-    public void Complete(string text)
+    /// <summary>Completes the oldest pending request for the text (and voice, when given) with its own clip.</summary>
+    public FakeClip Complete(string text, ReaderVoice? voice = null)
     {
-        var index = _pending.FindIndex(p => p.Text == text);
-        var (_, source) = _pending[index];
+        var index = _pending.FindIndex(p => p.Clip.Text == text && (voice is null || p.Clip.Voice == voice));
+        var (clip, source) = _pending[index];
         _pending.RemoveAt(index);
-        source.SetResult(Clips.Last(c => c.Text == text));
+        source.SetResult(clip);
+        return clip;
     }
 
     public FakeClip Clip(string text) => Clips.Last(c => c.Text == text);

@@ -28,6 +28,7 @@ public sealed class ReaderFixture : IAsyncLifetime
     private const string LocalUrl = "http://127.0.0.1:5289/";
     private Process? _app;
     private IPlaywright? _playwright;
+    private Func<IRoute, Task>? _servePublishedApp;
     private readonly StringBuilder _serverLog = new();
     public IBrowserContext Context { get; private set; } = null!;
     public string BaseUrl { get; private set; } = LocalUrl;
@@ -99,7 +100,7 @@ public sealed class ReaderFixture : IAsyncLifetime
                 Diagnostic($"Publish exited {process.ExitCode}");
                 if (process.ExitCode != 0) throw new InvalidOperationException($"Publish failed: {_serverLog}");
                 var webroot = Path.GetFullPath(Path.Combine(publish, "wwwroot"));
-                await Context.RouteAsync("https://reader.test/**", async route =>
+                _servePublishedApp = async route =>
                 {
                     var relative = Uri.UnescapeDataString(new Uri(route.Request.Url).AbsolutePath).TrimStart('/');
                     var file = Path.GetFullPath(Path.Combine(webroot, relative));
@@ -113,7 +114,8 @@ public sealed class ReaderFixture : IAsyncLifetime
                         ".svg" => "image/svg+xml", ".png" => "image/png", _ => "application/octet-stream"
                     };
                     await route.FulfillAsync(new() { Status = 200, ContentType = type, BodyBytes = await File.ReadAllBytesAsync(file) });
-                });
+                };
+                await Context.RouteAsync("https://reader.test/**", _servePublishedApp);
                 BaseUrl = "https://reader.test/";
                 Transport = "fresh Release publish routed at https://reader.test (Edge loopback refused)";
                 Diagnostic("Route installed");
@@ -134,6 +136,20 @@ public sealed class ReaderFixture : IAsyncLifetime
             Diagnostic("Fixture initialized");
         }
         catch { await DisposeAsync(); throw; }
+    }
+
+    public Task<IBrowser> LaunchFreshBrowserAsync()
+        => _playwright!.Chromium.LaunchAsync(new()
+        {
+            Channel = "msedge", Headless = true,
+            Args = ["--autoplay-policy=no-user-gesture-required"]
+        });
+
+    public async Task ConfigureFreshContextAsync(IBrowserContext context)
+    {
+        if (_servePublishedApp is not null)
+            await context.RouteAsync("https://reader.test/**", _servePublishedApp);
+        context.SetDefaultTimeout(30_000);
     }
 
     private Process Start(params string[] arguments)

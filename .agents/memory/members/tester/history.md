@@ -1,0 +1,15 @@
+- Edge refuses loopback here despite HttpClient succeeding; route a fresh publish through https://reader.test (HTTPS is required for crypto.subtle).
+- Nested dotnet publish can hang on redirected output; --disable-build-servers avoids this.
+- Default tests skip browser coverage; set READER_BROWSER_TESTS=1 to include Edge.
+- Persistent Edge profiles cache voices; use isolated contexts to verify fresh downloads.
+- xUnit counts skipped theories once but expands enabled cases; offline and browser totals differ.
+- Immediate fake completions miss races; gate operations and test failures before effects.
+- Drain gated operations and await continuations before asserting.
+- Each gated fake request must retain its own result; matching only text can return another voice’s clip.
+- Make browser races repeatable by delaying real operations while preserving their processing.
+- Gate real fetch streams after their first chunk; route.fulfill cannot stream download progress.
+- Audio elements may be outside the DOM; wrap HTMLMediaElement.prototype.play in an init script to capture them.
+- Observe transient error banners, final state, console errors and page errors.
+- Leave enough audio for observations at the fastest tested speed; natural sentence endings can cause false failures.
+- Choose download-test voices by snapshot byte sizes: low quality does not necessarily mean a smaller model.
+- Check process cleanup using creation times and parent processes; new renderers can belong to a pre-existing user browser.

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "reader",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Reader", "--no-launch-profile", "--no-build", "--", "--urls", "http://localhost:5247"],
+      "port": 5247
+    }
+  ]
+}

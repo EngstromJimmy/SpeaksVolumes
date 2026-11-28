@@ -1,0 +1,15 @@
+- The workbench reads only an ```assignments block or a "## Result" section; plans, headings and plan-mode approval start nothing. If the session is in plan mode, skip ExitPlanMode and just write the block.
+- The assignments form is a YAML list: `- role: <member>`, `task: |` with indented text, optional `parallel: yes`. A `Developer: |` map is rejected and costs a turn.
+- Reviewer (Codex) reports arrive cut to their last lines. What works: "at most 8 findings, one line each (file:line, problem, fix), as the LAST lines of the final message, nothing after them; 'No findings' if clean". Still confirm findings in the code before assigning fixes.
+- Members cannot see each other or the Lead's chat: each task must restate project path, layout, decisions, do-not-touch rules and exact verify commands.
+- Tasks themselves arrive cut off at roughly 3,300 characters: keep each under about 2,500, most important step first, and split big work across rounds.
+- Order that worked per round: Developer → (Designer) → Tester → (Writer with parallel: yes) → Reviewer; keep the last round for the Result, since reports from a round 4 assignment come back with no round left to act on them.
+- A review in round 3 is never acted on: put the Reviewer in round 2 at the latest for work that must be fixed, and report anything later as open and unreviewed.
+- In the Result round the member reports in the prompt may be missing or cut to one old report: verify from the Tester's logs (grep build warnings, "Passed!" totals, count "Passed Reader.BrowserTests"), git status and the memory vault notes the members wrote.
+- A Writer running in the same round as the Tester documents stale test facts (download sizes, voices used); tell the Writer to leave figures out or give those lines one round later.
+- Headless Edge cannot open localhost on this host: browser checks publish the app and serve it via Playwright page.route on https://reader.test (https needed for Blazor WASM).
+- Browser tests are opt-in with READER_BROWSER_TESTS=1 (about 63 MB per voice on a fresh profile); Tester logs go to tests/Reader.BrowserTests/TestResults/<run>-build|plain|browser1|browser2.log. Ask for two browser runs: some tests are timing-sensitive.
+- Developer's and Designer's ad-hoc Playwright scripts live outside the repo in C:\Temp\reader-pw; published app in C:\Temp\reader-pub. Python is not installed; members must use Node.
+- Test-file ownership: Tester owns RoundOneRegressionTests.cs, VoiceSelectionTests.cs and tests/Reader.BrowserTests; Developer owns Fakes.cs, ReadingSessionTests.cs, TextCleanerTests.cs. src/Reader is not reachable from any test project, so testable logic goes in Reader.Core.
+- When Tester and product disagree on a contract, the Lead must decide explicitly and tell both. Specify async races as concrete interleavings plus one gated-fake regression test each, and ask which guard each test fails without.
+- Every Result lists as open what only Jimmy can judge (audio quality, highlight feel, theme colours, real OS drag and drop) and any request of his that arrived cut off, as a question instead of a guess.

@@ -1,0 +1,9 @@
+- Reviewer reports can reach the Lead truncated; put concise, one-line findings last, with nothing after them.
+- Discuss mode permits read-only inspection; builds and tests write artifacts. Distinguish inspected logs, teammate reports, and personally executed checks.
+- Uncommitted diffs can span several rounds; use the Lead’s explicit scope to avoid reporting earlier work.
+- Edge cannot reach loopback on this host; browser checks use a fresh publish routed through https://reader.test.
+- Cached voice models can hide first-download progress and recovery defects; use a fresh browser context for those checks.
+- Playwright route.fulfill cannot stream download progress; CDP network throttling works for observing intermediate values.
+- For asynchronous playback reviews, distinguish delayed completion from delayed effects and failures before effects; inspect intermediate state too.
+- Cancellation can mask a removed generation guard; judge tests by observable wrong behaviour rather than whether every guard removal fails.
+- Test fakes must preserve each pending request’s own result; matching only by text can confuse overlapping requests from different voices.

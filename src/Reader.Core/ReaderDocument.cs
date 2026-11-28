@@ -92,4 +92,12 @@ public sealed record ReaderDocument
     /// <param name="pages">For each page, its text lines top to bottom; an empty line marks a paragraph gap.</param>
     public static ReaderDocument FromPages(IReadOnlyList<IReadOnlyList<string>> pages)
         => Create(new TextCleaner().Clean(pages), new SentenceSplitter(), new LanguageDetector());
+
+    /// <summary>
+    /// Builds a document from paragraphs of a source without pages (Word, plain text, pasted text):
+    /// no header, footer or page-number rules run. Splits and detects the language with default settings.
+    /// </summary>
+    /// <param name="paragraphs">Paragraph texts in reading order; blank entries are skipped.</param>
+    public static ReaderDocument FromParagraphs(IEnumerable<string> paragraphs)
+        => Create(paragraphs, new SentenceSplitter(), new LanguageDetector());
 }

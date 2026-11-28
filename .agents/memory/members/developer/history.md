@@ -1,0 +1,14 @@
+- Edge (Playwright or headless) can't open localhost on this machine, but curl and Node can. Publish, then serve the wwwroot through page.route on https://reader.test (it must be https, because Blazor needs crypto.subtle).
+- Browser scripts live in C:\Temp\reader-pw (e2e, voices, progress, allvoices, switchdownload, files .mjs), run as `node <script> C:\Temp\reader-pub\wwwroot`. A fresh context downloads every voice again; throttle with CDP Network.emulateNetworkConditions to see progress. The first synthesis can stay in "preparing" for over 2 s, so wait for "playing".
+- Python isn't installed, so script with Node. Edits through node -e or bash heredocs break on quoting (backslashes, backticks, ${}); use the Edit/Write tools.
+- The machine's culture is Swedish: use InvariantCulture wherever a number becomes text. BL0016 wants every JS interop call inside try/catch.
+- piper-tts-web 1.0.5 bugs are worked around in wwwroot/js/piperModule.js; never point ModuleUrl at jsDelivr. Its PATH_MAP is a mutable object, and its HF_BASE mirror (diffusionstudio) lacks newer voices, so download from rhasspy/piper-voices. piper reads cached files by file name only.
+- Read the source of the JS packages we depend on (curl the jsDelivr bundle), not just their docs.
+- Blazm.Piper shares one progress global across all engines; a loaded voice can't be unloaded (about 100–190 MB each).
+- No test project can reach src/Reader (WASM): put logic that needs tests in Reader.Core, with no Blazm.Piper types.
+- xUnit runs continuations on its own sync context: wait with ReleaseAllAsync or Eventually. Fakes must model failed calls, late completion, and a synthesizer that ignores cancellation (IgnoreCancellation), or generation guards look untested.
+- A gated fake that is awaited hangs dotnet test, and the leftover testhost locks the test dll. Run with --blame-hang-timeout, stop leftover testhost/vstest processes, and in tests assert Task.IsCompleted instead of awaiting.
+- Prove that each guard or regression test matters: remove the guard, run the tests, restore it (C:\Temp\reader-pw\guards.mjs does this for ReadingSession). For file changes, compare against `git show HEAD:<file>`.
+- Test assets: `node tests/assets/src/generate.mjs` (PDFs plus expected .txt files, which are fixtures — do not overwrite), extract-lines.mjs, generate-docx.mjs (.docx). PDF.js 6: destroy the loading task, not the document.
+- Lead tasks can arrive cut off mid-step: do the clear part and say so at the top of the handover.
+- tests/Reader.BrowserTests, RoundOneRegressionTests.cs and VoiceSelectionTests.cs belong to the Tester, and README.md to the Writer. Make only edits needed to compile there and list them.

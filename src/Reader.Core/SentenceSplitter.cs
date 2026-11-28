@@ -1,7 +1,9 @@
 namespace Reader.Core;
 
 /// <summary>
-/// Splits a paragraph into sentences and words for English and Swedish text.
+/// Splits a paragraph into sentences and words. Tuned for English and Swedish text; also ends
+/// sentences at the CJK full stops 。！？ (even with no space after them), the Arabic question mark,
+/// the Urdu full stop and the Devanagari danda.
 /// Does not split on common abbreviations, initials, decimals or ellipses followed by
 /// lowercase text, and breaks very long sentences at a comma or semicolon so that
 /// synthesized clips stay short.
@@ -28,8 +30,12 @@ public sealed class SentenceSplitter
         "etc.", "osv.", "o.s.v.", "m.m.", "m.fl.", "usw.",
     };
 
-    private const string Terminators = ".!?…";
-    private const string ClosingPunctuation = "\"'”’»)]}";
+    private const string Terminators = ".!?…。！？؟۔।॥";
+
+    /// <summary>Terminators that end a sentence whatever follows: CJK text has no spaces and no letter case.</summary>
+    private const string FullWidthTerminators = "。！？";
+
+    private const string ClosingPunctuation = "\"'”’»)]}」』）】》〉";
     private const string OpeningPunctuation = "\"'“‘«([{";
 
     private readonly int _maxSentenceLength;
@@ -119,6 +125,14 @@ public sealed class SentenceSplitter
                 i++;
             }
 
+            if (text.AsSpan(terminatorStart, i - terminatorStart).IndexOfAny(FullWidthTerminators) >= 0)
+            {
+                // "你好。再见。": a full-width stop ends the sentence even with no space after it.
+                yield return (start, i);
+                start = i;
+                continue;
+            }
+
             if (i < text.Length && !char.IsWhiteSpace(text[i]))
             {
                 // "3.14", "t.ex", "www.example.com": not a boundary.
@@ -148,13 +162,14 @@ public sealed class SentenceSplitter
         }
 
         var nextChar = next.Value;
-        if (char.IsLower(nextChar))
+        var caseless = IsCaseless(nextChar);
+        if (char.IsLower(nextChar) && !caseless)
         {
             // "e.g. this", "kl. sju", "the 3. place", "wait... and": never split before lowercase.
             return false;
         }
 
-        var startsLikeSentence = char.IsUpper(nextChar) || char.IsDigit(nextChar) || OpeningPunctuation.Contains(nextChar)
+        var startsLikeSentence = char.IsUpper(nextChar) || caseless || char.IsDigit(nextChar) || OpeningPunctuation.Contains(nextChar)
                                  || nextChar is '-' or '–' or '—';
         if (!startsLikeSentence)
         {
@@ -198,6 +213,14 @@ public sealed class SentenceSplitter
 
         return true;
     }
+
+    /// <summary>
+    /// True for letters of scripts without letter case (Arabic, Devanagari, CJK...), whose sentences
+    /// cannot start with an uppercase letter. Georgian Mkhedruli counts too: Unicode files it as
+    /// lowercase (U+10D0–U+10FF) since capital Mtavruli was added, but running text never uses capitals.
+    /// </summary>
+    private static bool IsCaseless(char c)
+        => char.IsLetter(c) && ((!char.IsUpper(c) && !char.IsLower(c)) || c is >= 'ა' and <= 'ჿ');
 
     /// <summary>The lowercased word ending with the period at <paramref name="periodIndex"/>, without opening punctuation.</summary>
     private static string TokenBefore(string text, int periodIndex)

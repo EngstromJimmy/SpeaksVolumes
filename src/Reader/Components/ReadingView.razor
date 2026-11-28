@@ -1,30 +1,35 @@
 @using Reader.Core
-@* The document as paragraphs. Re-renders only when the document or the highlighted sentence/word changes. *@
+@* The document as paragraphs. Re-renders only when the document, the highlighted sentence/word or the Bionic setting changes. *@
 
-<article class="reading-view" data-testid="reading-view" lang="@(Language == ReaderLanguage.Swedish ? "sv" : "en")">
+<article class="reading-view" data-testid="reading-view" lang="@Language.Code" dir="auto">
     @foreach (var paragraph in Document.Paragraphs)
     {
         <ParagraphView @key="paragraph.Index"
                        Paragraph="paragraph"
                        CurrentSentenceIndex="@(Contains(paragraph, CurrentSentenceIndex) ? CurrentSentenceIndex : -1)"
                        CurrentWordIndex="@(Contains(paragraph, CurrentSentenceIndex) ? CurrentWordIndex : -1)"
+                       Bionic="Bionic"
                        OnSentenceClick="OnSentenceClick" />
     }
 </article>
 
 @code {
     private ReaderDocument? _renderedDocument;
-    private ReaderLanguage _renderedLanguage;
+    private ReaderLanguage? _renderedLanguage;
     private int _renderedSentence = int.MinValue;
     private int _renderedWord = int.MinValue;
+    private bool _renderedBionic;
 
     [Parameter, EditorRequired] public ReaderDocument Document { get; set; } = ReaderDocument.Empty;
 
-    [Parameter] public ReaderLanguage Language { get; set; }
+    [Parameter] public ReaderLanguage Language { get; set; } = ReaderLanguage.English;
 
     [Parameter] public int CurrentSentenceIndex { get; set; } = -1;
 
     [Parameter] public int CurrentWordIndex { get; set; } = -1;
+
+    /// <summary>Sets the start of each word in bold.</summary>
+    [Parameter] public bool Bionic { get; set; }
 
     [Parameter] public EventCallback<int> OnSentenceClick { get; set; }
 
@@ -32,7 +37,8 @@
         => !ReferenceEquals(_renderedDocument, Document)
            || _renderedLanguage != Language
            || _renderedSentence != CurrentSentenceIndex
-           || _renderedWord != CurrentWordIndex;
+           || _renderedWord != CurrentWordIndex
+           || _renderedBionic != Bionic;
 
     protected override void OnAfterRender(bool firstRender)
     {
@@ -40,6 +46,7 @@
         _renderedLanguage = Language;
         _renderedSentence = CurrentSentenceIndex;
         _renderedWord = CurrentWordIndex;
+        _renderedBionic = Bionic;
     }
 
     private static bool Contains(ReaderParagraph paragraph, int sentenceIndex)

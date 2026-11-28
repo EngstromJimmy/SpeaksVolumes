@@ -17,7 +17,7 @@ public sealed class ReadingSession : IAsyncDisposable
     public const double MinRate = 0.5;
 
     /// <summary>The fastest playback rate.</summary>
-    public const double MaxRate = 2.0;
+    public const double MaxRate = 3.0;
 
     /// <summary>Rates are rounded to steps of this size.</summary>
     public const double RateStep = 0.25;
@@ -32,13 +32,16 @@ public sealed class ReadingSession : IAsyncDisposable
     private readonly IAudioPlayer _player;
     private readonly WordTimingEstimator _estimator;
     private readonly Dictionary<int, ClipEntry> _clips = [];
-    private readonly HashSet<ReaderLanguage> _readyVoices = [];
+    private readonly HashSet<ReaderVoice> _readyVoices = [];
+    private readonly Dictionary<ReaderLanguage, ReaderVoice> _chosenVoices = [];
 
     private int _generation;
     private CancellationTokenSource _cts = new();
     private WordTimeline? _timeline;
     private int _loadedSentence = -1;
     private int _startingGeneration = -1;
+    private int _switchGeneration = -1;
+    private bool _playWhenReady;
     private bool _pausedClipEnded;
     private bool _hasPosition;
     private bool _disposed;
@@ -60,7 +63,10 @@ public sealed class ReadingSession : IAsyncDisposable
     public ReaderDocument Document { get; private set; } = ReaderDocument.Empty;
 
     /// <summary>The reading language: the detected one, or the user's override.</summary>
-    public ReaderLanguage Language { get; private set; }
+    public ReaderLanguage Language { get; private set; } = ReaderLanguage.English;
+
+    /// <summary>The voice that reads <see cref="Language"/>: the one last chosen for it, or its default.</summary>
+    public ReaderVoice Voice { get; private set; } = VoiceCatalog.Default(ReaderLanguage.English);
 
     /// <summary>The playback state.</summary>
     public PlaybackState State { get; private set; }
@@ -86,20 +92,24 @@ public sealed class ReadingSession : IAsyncDisposable
     /// <summary>A message for the user when the last command failed, or null.</summary>
     public string? ErrorMessage { get; private set; }
 
-    /// <summary>The sentence to highlight, or -1 when nothing should be highlighted (after stop or a new document).</summary>
-    public int HighlightedSentenceIndex => State == PlaybackState.Idle && !_hasPosition ? -1 : SentenceIndex;
+    /// <summary>The sentence to highlight, or -1 when nothing should be highlighted (after stop, a new document, or during a download-only voice switch).</summary>
+    public int HighlightedSentenceIndex => HasReadingPosition ? SentenceIndex : -1;
 
     /// <summary>The word to highlight in <see cref="HighlightedSentenceIndex"/>, or -1.</summary>
     public int HighlightedWordIndex
         => State is PlaybackState.Playing or PlaybackState.Paused && _loadedSentence == SentenceIndex ? WordIndex : -1;
 
-    /// <summary>Stops playback and replaces the document; the language becomes the detected one.</summary>
+    /// <summary>
+    /// Stops playback and replaces the document; the language becomes the detected one, read with
+    /// the voice last chosen for it.
+    /// </summary>
     public async Task LoadDocumentAsync(ReaderDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         ResetState();
         Document = document;
         Language = document.DetectedLanguage;
+        Voice = VoiceFor(Language);
         SentenceIndex = 0;
         _hasPosition = false;
         ErrorMessage = null;
@@ -109,23 +119,112 @@ public sealed class ReadingSession : IAsyncDisposable
 
     /// <summary>
     /// Overrides the language. Playback stops and prepared clips are discarded; the position is kept
-    /// and play continues from the current sentence in the new voice.
+    /// and play continues from the current sentence in the voice last chosen for the new language.
     /// </summary>
     public async Task SetLanguageAsync(ReaderLanguage language)
     {
+        ArgumentNullException.ThrowIfNull(language);
         if (language == Language)
         {
             return;
         }
 
-        var keepPosition = State != PlaybackState.Idle || _hasPosition;
+        var keepPosition = HasReadingPosition;
         ResetState();
         Language = language;
+        Voice = VoiceFor(language);
         _hasPosition = keepPosition;
         ErrorMessage = null;
         Notify();
         await StopPlayerAsync();
     }
+
+    /// <summary>
+    /// Changes the voice of the current language and remembers it for that language. Playback stops
+    /// and prepared clips are discarded; the position is kept. A voice that is not ready yet is
+    /// downloaded at once (<see cref="PlaybackState.LoadingVoice"/>, then Idle); it does not start
+    /// playing unless Play is pressed during the download.
+    /// </summary>
+    /// <exception cref="ArgumentException">The voice speaks another language than <see cref="Language"/>.</exception>
+    public async Task SetVoiceAsync(ReaderVoice voice)
+    {
+        ArgumentNullException.ThrowIfNull(voice);
+        if (voice.Language != Language)
+        {
+            throw new ArgumentException($"The voice {voice.Id} does not speak {Language}.", nameof(voice));
+        }
+
+        if (voice == Voice)
+        {
+            return;
+        }
+
+        var keepPosition = HasReadingPosition;
+        ResetState();
+        Voice = voice;
+        _chosenVoices[voice.Language] = voice;
+        _hasPosition = keepPosition;
+        ErrorMessage = null;
+        if (_readyVoices.Contains(voice))
+        {
+            Notify();
+            await StopPlayerAsync();
+            return;
+        }
+
+        var generation = _generation;
+        var token = _cts.Token;
+        _switchGeneration = generation;
+        _playWhenReady = false;
+        State = PlaybackState.LoadingVoice;
+        Notify();
+        await StopPlayerAsync();
+        if (generation != _generation)
+        {
+            return;
+        }
+
+        // A failed switch download keeps the position as it was (FailAsync would add a highlight).
+        var ready = await EnsureVoiceReadyAsync(generation, token, message =>
+        {
+            ResetState();
+            ErrorMessage = message;
+            Notify();
+            return Task.CompletedTask;
+        });
+        if (!ready)
+        {
+            return;
+        }
+
+        if (_playWhenReady)
+        {
+            await StartAtAsync(SentenceIndex);
+            return;
+        }
+
+        State = PlaybackState.Idle;
+        Notify();
+    }
+
+    /// <summary>
+    /// True when the user has a reading position to keep: reading has started, or they moved. A
+    /// download-only voice switch is not reading, so it keeps the position flag as it was.
+    /// </summary>
+    private bool HasReadingPosition => _hasPosition || (State != PlaybackState.Idle && !IsSwitchDownloading);
+
+    /// <summary>True while the voice chosen last is downloading and playback has not been asked for.</summary>
+    private bool IsSwitchDownloading => _switchGeneration == _generation && State == PlaybackState.LoadingVoice;
+
+    /// <summary>
+    /// True when <see cref="PlayAsync"/> would start or resume reading: stopped, paused, or while a
+    /// chosen voice downloads (playback then starts once it is ready).
+    /// </summary>
+    public bool CanPlay => !Document.IsEmpty
+        && (State is PlaybackState.Idle or PlaybackState.Paused || (IsSwitchDownloading && !_playWhenReady));
+
+    private ReaderVoice VoiceFor(ReaderLanguage language)
+        => _chosenVoices.TryGetValue(language, out var voice) ? voice : VoiceCatalog.Default(language);
 
     /// <summary>Starts reading at the current sentence, or resumes when paused.</summary>
     public Task PlayAsync() => State switch
@@ -133,8 +232,18 @@ public sealed class ReadingSession : IAsyncDisposable
         _ when Document.IsEmpty => Task.CompletedTask,
         PlaybackState.Idle => StartAtAsync(SentenceIndex),
         PlaybackState.Paused => ResumeAsync(),
+        PlaybackState.LoadingVoice when IsSwitchDownloading => PlayWhenReady(),
         _ => Task.CompletedTask,
     };
+
+    /// <summary>Play during a voice-switch download: SetVoiceAsync starts reading once the voice is ready.</summary>
+    private Task PlayWhenReady()
+    {
+        _playWhenReady = true;
+        _hasPosition = true;
+        Notify();
+        return Task.CompletedTask;
+    }
 
     /// <summary>Pauses the playing sentence (or a sentence that is still being prepared).</summary>
     public async Task PauseAsync()
@@ -291,6 +400,16 @@ public sealed class ReadingSession : IAsyncDisposable
         }
 
         index = Math.Clamp(index, 0, Document.Sentences.Count - 1);
+        if (IsSwitchDownloading)
+        {
+            // The download goes on; reading starts (or not) at the new sentence once the voice is ready.
+            SentenceIndex = index;
+            _hasPosition = true;
+            _playWhenReady |= startPlaying;
+            Notify();
+            return;
+        }
+
         if (startPlaying || State is PlaybackState.Playing or PlaybackState.Preparing or PlaybackState.LoadingVoice)
         {
             await StartAtAsync(index);
@@ -308,7 +427,7 @@ public sealed class ReadingSession : IAsyncDisposable
             SentenceIndex = index;
             WordIndex = -1;
             ReleaseClips(i => i < index || i > index + PrepareAhead);
-            if (_readyVoices.Contains(Language))
+            if (_readyVoices.Contains(Voice))
             {
                 _ = GetClip(index);
             }
@@ -351,32 +470,15 @@ public sealed class ReadingSession : IAsyncDisposable
         ErrorMessage = null;
         ReleaseClips(i => i < index || i > index + PrepareAhead);
 
-        if (!_readyVoices.Contains(Language))
+        if (!_readyVoices.Contains(Voice))
         {
             State = PlaybackState.LoadingVoice;
             DownloadProgress = null;
             Notify();
-            try
-            {
-                await _synthesizer.EnsureVoiceAsync(Language, new ProgressSink(this, generation), token);
-            }
-            catch (Exception ex)
-            {
-                if (generation == _generation)
-                {
-                    await FailAsync(ex is OperationCanceledException ? null : VoiceDownloadFailedMessage);
-                }
-
-                return;
-            }
-
-            if (generation != _generation)
+            if (!await EnsureVoiceReadyAsync(generation, token, FailAsync))
             {
                 return;
             }
-
-            _readyVoices.Add(Language);
-            DownloadProgress = null;
         }
 
         try
@@ -446,6 +548,38 @@ public sealed class ReadingSession : IAsyncDisposable
                 await FailAsync(ex is OperationCanceledException ? null : PlaybackFailedMessage(ex));
             }
         }
+    }
+
+    /// <summary>
+    /// Downloads <see cref="Voice"/> with progress for <paramref name="generation"/>. Returns true when
+    /// the voice is ready and the generation is still current; on failure in the current generation
+    /// calls <paramref name="fail"/> (with null after a cancellation).
+    /// </summary>
+    private async Task<bool> EnsureVoiceReadyAsync(int generation, CancellationToken token, Func<string?, Task> fail)
+    {
+        var voice = Voice;
+        try
+        {
+            await _synthesizer.EnsureVoiceAsync(voice, new ProgressSink(this, generation), token);
+        }
+        catch (Exception ex)
+        {
+            if (generation == _generation)
+            {
+                await fail(ex is OperationCanceledException ? null : VoiceDownloadFailedMessage);
+            }
+
+            return false;
+        }
+
+        if (generation != _generation)
+        {
+            return false;
+        }
+
+        _readyVoices.Add(voice);
+        DownloadProgress = null;
+        return true;
     }
 
     private async Task PausePlayerAfterStartAsync()
@@ -583,7 +717,7 @@ public sealed class ReadingSession : IAsyncDisposable
         }
 
         var cts = new CancellationTokenSource();
-        var task = _synthesizer.SynthesizeAsync(Document.Sentences[index].Text, Language, cts.Token);
+        var task = _synthesizer.SynthesizeAsync(Document.Sentences[index].Text, Voice, cts.Token);
         _clips[index] = new ClipEntry(task, cts);
         return task;
     }

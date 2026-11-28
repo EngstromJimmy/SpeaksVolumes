@@ -67,6 +67,35 @@ public sealed partial class TextCleaner
         return paragraphs;
     }
 
+    /// <summary>
+    /// Joins text lines into paragraphs without any page rules (for text that has no pages, such as a
+    /// .txt file or pasted text): a blank line ends a paragraph, other line breaks become spaces and
+    /// hyphenated line breaks are joined as in <see cref="Clean"/>.
+    /// </summary>
+    /// <param name="lines">Text lines in reading order.</param>
+    /// <returns>The paragraphs, each a single line of text with normalized spaces.</returns>
+    public static IReadOnlyList<string> JoinLines(IEnumerable<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+
+        var paragraphs = new List<string>();
+        var current = new StringBuilder();
+        foreach (var line in lines.Select(NormalizeLine))
+        {
+            if (line.Length == 0)
+            {
+                Flush(current, paragraphs);
+            }
+            else
+            {
+                Append(current, line);
+            }
+        }
+
+        Flush(current, paragraphs);
+        return paragraphs;
+    }
+
     private static HashSet<int> KeptLineIndexes(List<string> page, int pageIndex, HashSet<string> repeated, HashSet<(int Page, int Line)> numberedLines)
     {
         var keep = new HashSet<int>(Enumerable.Range(0, page.Count));

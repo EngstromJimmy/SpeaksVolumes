@@ -11,7 +11,7 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddScoped<IPdfTextExtractor, PdfJsTextExtractor>();
 
-// Blazm.Piper engines are created per language inside PiperSpeechSynthesizer (see its remarks),
+// Blazm.Piper engines are created per voice inside PiperSpeechSynthesizer (see its remarks),
 // so AddBlazmPiper is not used.
 builder.Services.AddScoped<ISpeechSynthesizer, PiperSpeechSynthesizer>();
 builder.Services.AddScoped<IAudioPlayer, BrowserAudioPlayer>();

@@ -1,0 +1,14 @@
+- Reader docs: README.md at the repo root, plus dated design notes in docs/ (pdf-extraction-spike.md, blazm-piper-proposals.md). Write plain English in short sections, and state only what was actually seen.
+- README never states test counts, pass results, memory figures, or the voice names and MB that browser tests download. Write wording that cannot go stale; exact figures go in handovers.
+- Handovers and Lead tasks often arrive cut off or differ from the code. Check every claim in the code, follow the code, and report any difference.
+- Sources for facts: ports in src/Reader/Properties/launchSettings.json; speed limits in ReadingSession.cs (MinRate/MaxRate/RateStep); file types, size cap (MaxFileSize, all file types) and UI messages in Home.razor; browser-test switch in tests/Reader.BrowserTests/ReaderFixture.cs.
+- Word and text reading rules are in the summary comments of DocxTextReader.cs and PlainTextReader.cs. ReaderDocument.FromParagraphs runs no page-number rules; only PDFs get that clean-up.
+- tests/assets/english.txt and swedish.txt are the expected text of the PDFs, not text-file inputs. generate-docx.mjs needs Node 22 or later.
+- Voice names and defaults come from VoiceCatalog in src/Reader.Core/ReaderVoice.cs (the first voice per language is the default). README uses its display names. Model sizes come from the snapshot src/Reader.Core/Voices/piper-voices.json.
+- Voice behaviour (stop on change, choice kept per language for the page session only) is in ReadingSession.SetVoiceAsync/VoiceFor. Memory stays allocated per voice: see the remarks in PiperSpeechSynthesizer.cs.
+- The Developer often updates blazm-piper-proposals.md, and README is often already changed in the working tree. Run git diff README.md docs/ before editing.
+- Don't mention cdnjs. wwwroot/js/piperModule.js loads the ONNX runtime from jsDelivr.
+- Voice models come from Hugging Face and are stored in OPFS, not the HTTP cache. Write "stored by the browser".
+- The Tester's drag-and-drop check was simulated. Real drag and drop from the operating system stays listed as unchecked.
+- Python is not installed on this host. For multi-part README edits, a Node script with checked string replacements works well.
+- Writer changes only documentation files and never commits; the workbench commits.

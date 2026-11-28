@@ -1,5 +1,6 @@
 @using Reader.Core
-@* One paragraph. Only the current sentence is split into word spans; re-renders only when its highlight changes. *@
+@* One paragraph. Only the current sentence is split into word spans; re-renders only when its highlight or the
+   Bionic setting changes. With Bionic on, the start of each word is in a <b>. *@
 
 <p class="paragraph">
     @foreach (var sentence in Paragraph.Sentences)
@@ -12,7 +13,7 @@
                 @{ var position = 0; }
                 @foreach (var word in sentence.Words)
                 {
-                    @(sentence.Text[position..word.Start])<span class="@(word.Index == CurrentWordIndex ? "word current-word" : "word")" data-testid="word" data-word-index="@word.Index">@word.Text</span>
+                    @(sentence.Text[position..word.Start])<span class="@(word.Index == CurrentWordIndex ? "word current-word" : "word")" data-testid="word" data-word-index="@word.Index">@Word(word.Text)</span>
                     position = word.End;
                 }
             </span>
@@ -20,7 +21,7 @@
         else
         {
             <span class="sentence" data-testid="sentence" data-sentence-index="@index"
-                  @onclick="() => OnSentenceClick.InvokeAsync(index)">@sentence.Text</span>
+                  @onclick="() => OnSentenceClick.InvokeAsync(index)">@Sentence(sentence)</span>
         }
         @(" ")
     }
@@ -30,6 +31,7 @@
     private ReaderParagraph? _renderedParagraph;
     private int _renderedSentence = int.MinValue;
     private int _renderedWord = int.MinValue;
+    private bool _renderedBionic;
 
     [Parameter, EditorRequired] public ReaderParagraph Paragraph { get; set; } = default!;
 
@@ -37,17 +39,54 @@
 
     [Parameter] public int CurrentWordIndex { get; set; } = -1;
 
+    [Parameter] public bool Bionic { get; set; }
+
     [Parameter] public EventCallback<int> OnSentenceClick { get; set; }
 
     protected override bool ShouldRender()
         => !ReferenceEquals(_renderedParagraph, Paragraph)
            || _renderedSentence != CurrentSentenceIndex
-           || _renderedWord != CurrentWordIndex;
+           || _renderedWord != CurrentWordIndex
+           || _renderedBionic != Bionic;
 
     protected override void OnAfterRender(bool firstRender)
     {
         _renderedParagraph = Paragraph;
         _renderedSentence = CurrentSentenceIndex;
         _renderedWord = CurrentWordIndex;
+        _renderedBionic = Bionic;
     }
+
+    // Built in code, not markup, so no whitespace can end up between the bold and the plain part of a word.
+    private RenderFragment Word(string text) => builder =>
+    {
+        var bold = Bionic ? BionicText.BoldLength(text) : 0;
+        if (bold > 0)
+        {
+            builder.OpenElement(0, "b");
+            builder.AddContent(1, text[..bold]);
+            builder.CloseElement();
+        }
+
+        builder.AddContent(2, text[bold..]);
+    };
+
+    private RenderFragment Sentence(ReaderSentence sentence) => builder =>
+    {
+        if (!Bionic)
+        {
+            builder.AddContent(0, sentence.Text);
+            return;
+        }
+
+        var position = 0;
+        foreach (var word in sentence.Words)
+        {
+            builder.AddContent(1, sentence.Text[position..word.Start]);
+            builder.AddContent(2, Word(word.Text));
+            position = word.End;
+        }
+
+        builder.AddContent(3, sentence.Text[position..]);
+    };
 }

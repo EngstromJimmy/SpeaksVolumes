@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\assets\*.lines.json;..\assets\*.txt" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\assets\*.lines.json;..\assets\*.txt;..\assets\*.docx" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
