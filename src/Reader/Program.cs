@@ -9,8 +9,6 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-builder.Services.AddScoped<IPdfTextExtractor, PdfJsTextExtractor>();
-
 // Blazm.Piper engines are created per voice inside PiperSpeechSynthesizer (see its remarks),
 // so AddBlazmPiper is not used.
 builder.Services.AddScoped<ISpeechSynthesizer, PiperSpeechSynthesizer>();

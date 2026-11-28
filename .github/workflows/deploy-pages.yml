@@ -1,0 +1,66 @@
+# Publishes the Blazor WebAssembly app to GitHub Pages on every push to main.
+# One-time setup: in the repository on GitHub, Settings > Pages > Source must be "GitHub Actions".
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# A newer push replaces a deployment that is still waiting, but never one that is in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (with the Blazm.Piper submodule)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Run the unit tests
+        run: dotnet test tests/Reader.Core.Tests -c Release
+
+      - name: Publish the app
+        run: dotnet publish src/Reader -c Release -o publish
+
+      # A project site is served from /<repository name>/, not from the root of the domain.
+      - name: Set the base path
+        run: sed -i 's|<base href="/" />|<base href="/${{ github.event.repository.name }}/" />|' publish/wwwroot/index.html
+
+      # .nojekyll makes Pages serve the _framework folder; 404.html sends unknown paths to the app.
+      - name: Prepare for GitHub Pages
+        run: |
+          grep -q '<base href="/${{ github.event.repository.name }}/" />' publish/wwwroot/index.html
+          rm -f publish/wwwroot/index.html.br publish/wwwroot/index.html.gz
+          touch publish/wwwroot/.nojekyll
+          cp publish/wwwroot/index.html publish/wwwroot/404.html
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: publish/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

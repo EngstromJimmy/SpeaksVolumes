@@ -5,7 +5,6 @@
 @using Reader.Core.Playback
 @using Reader.Services
 @implements IAsyncDisposable
-@inject IPdfTextExtractor PdfTextExtractor
 @inject ReadingSession Session
 @inject IJSRuntime JS
 
@@ -317,9 +316,25 @@
         {
             ".pdf" => async () =>
             {
-                await using var stream = file.OpenReadStream(MaxFileSize);
-                var text = await PdfTextExtractor.ExtractAsync(stream);
-                return text.IsEmpty ? ReaderDocument.Empty : ReaderDocument.FromPages(text.Pages);
+                // LoadAsync has made this the latest open by the time it calls here.
+                var open = _openCount;
+                using var memory = await ReadAllAsync(file);
+                using var reader = PdfTextReader.Open(memory);
+                var pages = new List<IReadOnlyList<string>>(reader.PageCount);
+                for (var number = 1; number <= reader.PageCount; number++)
+                {
+                    // PdfPig runs on the browser's only thread. The pause lets the page redraw and
+                    // take input between pages, and a newer open ends this one.
+                    await Task.Delay(1);
+                    if (open != _openCount)
+                    {
+                        return ReaderDocument.Empty;
+                    }
+
+                    pages.Add(reader.ReadPage(number));
+                }
+
+                return ReaderDocument.FromPages(pages);
             },
             ".docx" => async () =>
             {

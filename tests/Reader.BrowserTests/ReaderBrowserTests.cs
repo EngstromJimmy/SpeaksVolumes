@@ -438,47 +438,30 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
         {
             if (delayFirstResult)
             {
-                // Keep real PDF.js extraction, but gate the first result so it finishes after
-                // the second open. Consume the first stream before InputFile replaces its files.
-                var source = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "src", "Reader", "wwwroot", "js", "pdfText.js"));
-                source = source.Replace("export async function extractLines(source)", "async function extractLinesActual(source)", StringComparison.Ordinal);
-                source += """
-
-                    let extractionCount = 0;
-                    export async function extractLines(source) {
-                      const index = ++extractionCount;
-                      const result = await extractLinesActual(source);
-                      if (index === 1) {
-                        await new Promise(resolve => { window.__releaseFirstPdf = resolve; });
-                        window.__firstPdfReleased = true;
-                      }
-                      return result;
-                    }
-                    """;
-                await page.RouteAsync("**/js/pdfText.js", route => route.FulfillAsync(new() { ContentType = "text/javascript", Body = source }));
+                // The first file is the same PDF a hundred times over (300 pages), so the app is still
+                // reading it page by page when the second file is chosen.
+                var pdf = await File.ReadAllBytesAsync(fixture.Asset(first + ".pdf"));
+                var large = UglyToad.PdfPig.Writer.PdfMerger.Merge(Enumerable.Repeat(pdf, 100).ToList());
+                await Id(page, "file-input").SetInputFilesAsync(new FilePayload { Name = first + "-large.pdf", MimeType = "application/pdf", Buffer = large });
+                await State(page, "extracting");
             }
-
-            await Id(page, "file-input").SetInputFilesAsync(fixture.Asset(first + ".pdf"));
-            if (delayFirstResult)
-                await Until(page, "() => typeof window.__releaseFirstPdf === 'function'");
+            else
+            {
+                await Id(page, "file-input").SetInputFilesAsync(fixture.Asset(first + ".pdf"));
+            }
             // No wait for the first open to finish before selecting the next file.
             await Id(page, "file-input").SetInputFilesAsync(fixture.Asset(last + ".pdf"));
             await Expect(Id(page, "detected-language")).ToHaveTextAsync(last == "english" ? "English" : "Swedish");
             await State(page, "idle");
             await CheckText(page, last);
-            if (delayFirstResult)
-            {
-                await page.EvaluateAsync("window.__releaseFirstPdf()");
-                await Until(page, "() => window.__firstPdfReleased === true");
-            }
-            // Observe beyond the first extraction's completion, catching late stale overwrites.
+            // Observe for a while longer, catching late stale overwrites.
             await Task.Delay(1000);
             await CheckText(page, last);
             await Expect(Id(page, "detected-language")).ToHaveTextAsync(last == "english" ? "English" : "Swedish");
             await State(page, "idle");
             await Expect(Id(page, "error-message")).ToHaveCountAsync(0);
             Assert.Empty(errors);
-            output.WriteLine($"PASS {first} then {last}; delayed first result: {delayFirstResult}; latest document remains visible and extraction ends.");
+            output.WriteLine($"PASS {first} then {last}; slow first file: {delayFirstResult}; latest document remains visible and extraction ends.");
         }
         finally { await page.CloseAsync(); }
     }
@@ -1035,7 +1018,8 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
         try
         {
             await WatchForErrorBanners(page);
-            // Delay only the first load's completion, keeping the real HTMLAudioElement,
+            // The app requests the script by its fingerprinted name (audioPlayer.<hash>.js), so the route
+            // matches both. Delay only the first load's completion, keeping the real HTMLAudioElement,
             // metadata loading, synthesis and playback. This makes the loading race repeatable.
             var source = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "src", "Reader", "wwwroot", "js", "audioPlayer.js"));
             source = source.Replace("export function createPlayer(dotNetRef)", "function createPlayerActual(dotNetRef)", StringComparison.Ordinal);
@@ -1056,7 +1040,18 @@ public sealed class ReaderBrowserTests(ReaderFixture fixture, ITestOutputHelper 
                   return player;
                 }
                 """;
-            await page.RouteAsync("**/js/audioPlayer.js", route => route.FulfillAsync(new() { ContentType = "text/javascript", Body = source }));
+            await page.RouteAsync("**/js/audioPlayer*.js", route => route.FulfillAsync(new() { ContentType = "text/javascript", Body = source }));
+            // The page's import map pins every script to a hash, and the browser refuses a script that
+            // does not match. Give the changed script its own hash, then load the page again.
+            var hash = "sha256-" + Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)));
+            await page.RouteAsync(fixture.BaseUrl, async route =>
+            {
+                var response = await route.FetchAsync();
+                var html = Regex.Replace(await response.TextAsync(), """("\./js/audioPlayer[^"]*":\s*")sha256-[^"]*""", "$1" + hash);
+                await route.FulfillAsync(new() { Response = response, Body = html });
+            });
+            await page.ReloadAsync();
+            await Id(page, "file-input").WaitForAsync(new() { State = WaitForSelectorState.Attached });
             await Load(page, "english");
             await Id(page, "sentence").Nth(1).ClickAsync();
             if (duringLoad) await Until(page, "() => typeof window.__releaseAudioLoad === 'function'", timeout: 300_000);

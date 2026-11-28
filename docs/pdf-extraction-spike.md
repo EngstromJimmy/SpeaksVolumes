@@ -1,5 +1,21 @@
 # PDF text extraction spike
 
+> **Update, 2026-11-28:** the app now uses **PdfPig** (0.1.16), not PDF.js. The reason is to keep
+> JavaScript to a minimum: PDF reading is now .NET code in `src/Reader.Core/PdfTextReader.cs`,
+> and the vendored PDF.js files, `pdfText.js`, `IPdfTextExtractor` / `PdfJsTextExtractor` and the
+> `*.lines.json` fixtures are gone.
+>
+> - It runs in WebAssembly: the Edge tests read both test PDFs word for word.
+> - The line and paragraph grouping described below was ported to C# unchanged, on PdfPig's
+>   `NearestNeighbourWordExtractor` words.
+> - The costs named below are accepted: about 5.1 MB of assemblies in a Release publish (about 0.9 MB
+>   Brotli-compressed) in the first download,
+>   and parsing on the browser's only thread. The app pauses between pages so the page can redraw,
+>   and a newer open ends an older one.
+> - `Reader.Core.Tests/ExtractedPdfTests` now reads the test PDFs directly.
+>
+> The rest of this document is the original spike, kept as a record.
+
 Date: 2026-11-28. Decision: **PDF.js** (pdfjs-dist 6.5.438), vendored under
 `src/Reader/wwwroot/lib/pdfjs/`, wrapped by `src/Reader/wwwroot/js/pdfText.js` and the C# service
 `IPdfTextExtractor` / `PdfJsTextExtractor`.

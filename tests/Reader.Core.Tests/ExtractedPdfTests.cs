@@ -1,16 +1,13 @@
-using System.Text.Json;
-
 namespace Reader.Core.Tests;
 
 /// <summary>
-/// Runs the cleaning pipeline on lines that PDF.js extracted from the real test PDFs
-/// (tests/assets/*.lines.json, regenerated with tests/assets/src/extract-lines.mjs)
-/// and compares the result with the expected text.
+/// Reads the real test PDFs (tests/assets/*.pdf) with <see cref="PdfTextReader"/>, runs the cleaning
+/// pipeline on the lines and compares the result with the expected text.
 /// </summary>
 public class ExtractedPdfTests
 {
-    private static string[][] LoadLines(string name)
-        => JsonSerializer.Deserialize<string[][]>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "assets", $"{name}.lines.json")))!;
+    private static IReadOnlyList<IReadOnlyList<string>> LoadLines(string name)
+        => PdfTextReader.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "assets", $"{name}.pdf")));
 
     private static string[] LoadExpected(string name)
         => File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "assets", $"{name}.txt")).Where(l => l.Length > 0).ToArray();
@@ -56,6 +53,29 @@ public class ExtractedPdfTests
     [Fact]
     public void Image_only_pdf_gives_an_empty_document()
     {
+        Assert.All(LoadLines("image-only"), Assert.Empty);
         Assert.True(ReaderDocument.FromPages(LoadLines("image-only")).IsEmpty);
+    }
+
+    [Fact]
+    public void Pages_can_be_read_one_at_a_time_and_only_existing_pages()
+    {
+        using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "assets", "english.pdf"));
+        using var reader = PdfTextReader.Open(stream);
+
+        Assert.Equal(3, reader.PageCount);
+        Assert.Equal(LoadLines("english")[1], reader.ReadPage(2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadPage(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadPage(4));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("This is not a PDF.")]
+    [InlineData("%PDF-1.7 broken after the header")]
+    public void A_file_that_is_not_a_readable_pdf_is_refused(string content)
+    {
+        var error = Assert.Throws<InvalidDataException>(() => PdfTextReader.Read(System.Text.Encoding.ASCII.GetBytes(content)));
+        Assert.Equal("This file could not be read as a PDF.", error.Message);
     }
 }

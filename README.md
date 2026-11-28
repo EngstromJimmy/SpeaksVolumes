@@ -5,8 +5,9 @@ reading view and reads it aloud with a Piper voice. It is built for English and 
 other language Piper has a voice for can be chosen by hand. It highlights the current sentence
 exactly and the current word by estimate.
 
-It is a standalone Blazor WebAssembly app on .NET 11. Files are read in the browser: PDFs by a
-vendored copy of PDF.js, Word, text and Markdown files by Reader's own code. Speech comes from Piper TTS
+It is a standalone Blazor WebAssembly app on .NET 11. Files are read in the browser: PDFs by
+[PdfPig](https://github.com/UglyToad/PdfPig), Word, text and Markdown files by Reader's own code,
+all in .NET. Speech comes from Piper TTS
 through [Blazm.Piper](https://github.com/EngstromJimmy/Blazm.Piper). Nothing is uploaded: the file
 or pasted text never leaves the browser, and the app can be hosted as static files.
 
@@ -95,8 +96,8 @@ dotnet publish src/Reader -c Release
   Refresh it with `node tools/update-voices.mjs` (Node 18 or later).
 - Each voice used stays loaded in the browser's memory until the page is closed or reloaded,
   so trying many voices in one visit uses a lot of memory.
-- PDF.js is part of the app and loads when the first PDF is opened. Word and text files need no
-  download.
+- Opening a file needs no further download: the PDF, Word, text and Markdown readers are part
+  of the app.
 
 ## Tests
 
@@ -115,15 +116,24 @@ dotnet test Reader.slnx
 - Test files are in `tests/assets`: PDFs (`english.pdf`, `swedish.pdf`, `image-only.pdf`) with
   their expected text (`english.txt`, `swedish.txt`), Word files (`english.docx`,
   `swedish.docx`) and the generator scripts in `tests/assets/src`. Regenerate them with
-  `node tests/assets/src/generate.mjs`, `node tests/assets/src/extract-lines.mjs` and
+  `node tests/assets/src/generate.mjs` and
   `node tests/assets/src/generate-docx.mjs` (Node 22 or later for the last one).
+
+## Deploy
+
+`.github/workflows/deploy-pages.yml` publishes the app to GitHub Pages on every push to `main`
+(or when run by hand). It runs the unit tests, publishes a Release build, sets the base path to
+`/<repository name>/` and adds the `.nojekyll` and `404.html` files Pages needs.
+
+One-time setup: in the repository on GitHub, **Settings > Pages > Source** must be
+**GitHub Actions**.
 
 ## Solution layout
 
 | Path | Contents |
 |---|---|
-| `src/Reader` | The Blazor WebAssembly app: page, components, JS interop (PDF.js, audio, Piper module) |
-| `src/Reader.Core` | Pure logic: Word, text-file and Markdown readers, Bionic text, text clean-up, sentence splitter, language detector, word timing, document model, playback session |
+| `src/Reader` | The Blazor WebAssembly app: page, components, JS interop (audio, Piper module, file drop) |
+| `src/Reader.Core` | Pure logic: PDF (PdfPig), Word, text-file and Markdown readers, Bionic text, text clean-up, sentence splitter, language detector, word timing, document model, playback session |
 | `tests/Reader.Core.Tests` | Unit tests for `Reader.Core` |
 | `tests/Reader.BrowserTests` | Opt-in Edge tests with Playwright |
 | `tests/assets` | Test PDFs and Word files, expected text and generators |
@@ -133,7 +143,7 @@ dotnet test Reader.slnx
 
 ## Design notes
 
-- [PDF extraction spike](docs/pdf-extraction-spike.md): why PDF.js was chosen over PdfPig.
+- [PDF extraction spike](docs/pdf-extraction-spike.md): PDF.js against PdfPig, and why the app moved to PdfPig.
 - [Blazm.Piper: verified API and proposed upstream changes](docs/blazm-piper-proposals.md): what
   the library does, the piper-tts-web problems Reader works around, and changes proposed upstream.
 
@@ -149,6 +159,9 @@ dotnet test Reader.slnx
 - Page-number and header/footer clean-up runs for PDFs only. Repeated lines in Word, text or
   pasted text are read as they are.
 - Multi-column PDF layouts are not handled; text on the same line is joined left to right.
+- PDFs are read on the browser's only thread, one page at a time. The page stays responsive
+  between pages, but a very large PDF takes a while to open.
+- PdfPig adds about 5.1 MB of assemblies (about 0.9 MB Brotli-compressed) to the app's first download.
 - The word highlight is an estimate. Piper gives no word timings.
 - Only the theme and the Bionic choice are remembered between visits: not the document, the
   reading position or the voice.
